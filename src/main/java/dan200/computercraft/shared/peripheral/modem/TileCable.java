@@ -38,6 +38,7 @@ import dan200.computercraft.api.peripheral.IComputerAccess;
 import dan200.computercraft.api.peripheral.IMultiTypePeripheral;
 import dan200.computercraft.api.peripheral.IPeripheral;
 import dan200.computercraft.api.peripheral.IPeripheralTargeted;
+import dan200.computercraft.api.peripheral.PeripheralTypes;
 import dan200.computercraft.shared.common.BlockGeneric;
 import dan200.computercraft.shared.peripheral.PeripheralType;
 import dan200.computercraft.shared.peripheral.common.BlockCable;
@@ -1018,10 +1019,11 @@ public class TileCable extends TileModemBase implements INetwork {
             this.m_name = name;
             this.m_entity = entity;
             this.m_type = peripheral.getType();
-            // A remote peripheral may declare more than one type; the primary one stays first so
-            // getTypeRemote's first return value is unchanged.
-            this.m_types = peripheral instanceof IMultiTypePeripheral ? ((IMultiTypePeripheral) peripheral).getTypes()
-                : new String[] { this.m_type };
+            // A remote peripheral may declare more than one type, through IMultiTypePeripheral or through the
+            // CC: Tweaked getAdditionalTypes(); the primary one stays first so getTypeRemote's first return value is
+            // unchanged.
+            String[] declared = PeripheralTypes.typesOf(peripheral);
+            this.m_types = declared.length > 0 ? declared : new String[] { this.m_type };
             this.m_methods = peripheral.getMethodNames();
 
             assert this.m_type != null;

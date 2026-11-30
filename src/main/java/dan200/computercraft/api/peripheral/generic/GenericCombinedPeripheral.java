@@ -196,12 +196,26 @@ public class GenericCombinedPeripheral implements IMultiTypePeripheral, IPeriphe
         }
     }
 
+    /**
+     * Identity is the target, the module shape and the visible method set.
+     *
+     * <p>
+     * The method set is part of it on purpose. {@code Computer.setPeripheral} keeps the <em>existing</em> peripheral
+     * while {@code equals} holds, and {@code PeripheralWrapper} caches the type and method names at attach, so a merge
+     * whose modules changed (a config toggle, a capability appearing) but whose target did not would never be
+     * re-attached and the new methods would be invisible. Comparing the class too keeps the fluid variant distinct, as
+     * that changes whether {@code pushFluid} can see a handler.
+     * </p>
+     */
     @Override
     public boolean equals(IPeripheral other) {
-        if (other instanceof GenericCombinedPeripheral) {
-            return m_target == ((GenericCombinedPeripheral) other).m_target;
+        if (!(other instanceof GenericCombinedPeripheral)) {
+            return false;
         }
-        return false;
+        GenericCombinedPeripheral that = (GenericCombinedPeripheral) other;
+        return that.getClass() == this.getClass() && that.m_target == this.m_target
+            && java.util.Arrays.equals(that.m_methodNames, this.m_methodNames)
+            && java.util.Arrays.equals(that.m_types, this.m_types);
     }
 
     /**

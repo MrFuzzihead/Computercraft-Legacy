@@ -7,6 +7,23 @@ public interface IPeripheral {
 
     String getType();
 
+    /**
+     * Extra types this peripheral answers to, beyond {@link #getType()}.
+     *
+     * <p>
+     * Ported from CC: Tweaked 1.120.2, where {@code peripheral.find("chest")} style discovery uses it. The fork's own
+     * {@link IMultiTypePeripheral} predates it and is still honoured; {@link PeripheralTypes} unions the two, so a
+     * peripheral may implement either, both, or neither. Defaults to none, which is what every existing peripheral
+     * does.
+     * </p>
+     *
+     * @return additional type names; never null
+     * @see PeripheralTypes#typesOf
+     */
+    default java.util.Set<String> getAdditionalTypes() {
+        return java.util.Collections.emptySet();
+    }
+
     String[] getMethodNames();
 
     /**

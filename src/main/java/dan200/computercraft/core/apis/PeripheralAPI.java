@@ -17,8 +17,9 @@ import dan200.computercraft.api.lua.ILuaContext;
 import dan200.computercraft.api.lua.ILuaObjectWithArguments;
 import dan200.computercraft.api.lua.LuaException;
 import dan200.computercraft.api.peripheral.IComputerAccess;
-import dan200.computercraft.api.peripheral.IMultiTypePeripheral;
 import dan200.computercraft.api.peripheral.IPeripheral;
+import dan200.computercraft.api.peripheral.NotAttachedException;
+import dan200.computercraft.api.peripheral.PeripheralTypes;
 import dan200.computercraft.core.computer.Computer;
 import dan200.computercraft.core.computer.ComputerThread;
 import dan200.computercraft.core.computer.ITask;
@@ -166,14 +167,15 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
                     synchronized (this.m_peripherals) {
                         PeripheralAPI.PeripheralWrapper p = this.m_peripherals[sidex];
                         if (p != null) {
-                            IPeripheral periph = p.getPeripheral();
-                            if (periph instanceof IMultiTypePeripheral) {
-                                String[] types = ((IMultiTypePeripheral) periph).getTypes();
-                                Object[] result = new Object[types.length];
-                                System.arraycopy(types, 0, result, 0, types.length);
-                                return result;
+                            // Every type, primary first: IMultiTypePeripheral and getAdditionalTypes (the CC: Tweaked
+                            // shape) are both honoured, de-duplicated.
+                            String[] types = PeripheralTypes.typesOf(p.getPeripheral());
+                            if (types.length == 0) {
+                                return new Object[] { p.getType() };
                             }
-                            return new Object[] { p.getType() };
+                            Object[] result = new Object[types.length];
+                            System.arraycopy(types, 0, result, 0, types.length);
+                            return result;
                         }
                     }
                 }
@@ -396,7 +398,7 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
         @Override
         public synchronized String mount(String desiredLoc, IMount mount, String driveName) {
             if (!this.m_attached) {
-                throw new RuntimeException("You are not attached to this Computer");
+                throw new NotAttachedException();
             } else {
                 String location = null;
                 synchronized (PeripheralAPI.this.m_fileSystem) {
@@ -429,7 +431,7 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
         @Override
         public synchronized String mountWritable(String desiredLoc, IWritableMount mount, String driveName) {
             if (!this.m_attached) {
-                throw new RuntimeException("You are not attached to this Computer");
+                throw new NotAttachedException();
             } else {
                 String location = null;
                 synchronized (PeripheralAPI.this.m_fileSystem) {
@@ -457,7 +459,7 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
         @Override
         public synchronized void unmount(String location) {
             if (!this.m_attached) {
-                throw new RuntimeException("You are not attached to this Computer");
+                throw new NotAttachedException();
             } else {
                 if (location != null) {
                     if (!this.m_mounts.contains(location)) {
@@ -473,7 +475,7 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
         @Override
         public synchronized int getID() {
             if (!this.m_attached) {
-                throw new RuntimeException("You are not attached to this Computer");
+                throw new NotAttachedException();
             } else {
                 return PeripheralAPI.this.m_environment.getComputerID();
             }
@@ -482,7 +484,7 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
         @Override
         public synchronized void queueEvent(String event, Object[] arguments) {
             if (!this.m_attached) {
-                throw new RuntimeException("You are not attached to this Computer");
+                throw new NotAttachedException();
             } else {
                 PeripheralAPI.this.m_environment.queueEvent(event, arguments);
             }
@@ -491,7 +493,7 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
         @Override
         public synchronized String getAttachmentName() {
             if (!this.m_attached) {
-                throw new RuntimeException("You are not attached to this Computer");
+                throw new NotAttachedException();
             } else {
                 return this.m_side;
             }

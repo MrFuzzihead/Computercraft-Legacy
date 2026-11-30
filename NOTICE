@@ -175,6 +175,43 @@ That backport is substantial, and predates the Minecraft
     onRightClick hook is not ported: it exists to suppress the pocket GUI, which
     this version opens on both sides without a packet of its own.
 
+  - two API classes ported from CC: Tweaked 1.120.2 (MPL-2.0):
+      * dan200.computercraft.api.peripheral.AttachedComputerSet, the
+        thread-safe attached-computer collection a peripheral that keeps any
+        per-computer state needs
+      * dan200.computercraft.api.peripheral.NotAttachedException, now what a
+        detached IComputerAccess throws instead of ComputerCraft 1.7.10's bare
+        IllegalStateException, so an add-on can catch it by type
+    The class bodies are upstream's, adapted to this code base's style (no
+    jspecify annotations, Java 8 rather than Java 21 idioms).
+
+  - the multi-type contract from CC: Tweaked 1.120.2:
+    IPeripheral.getAdditionalTypes() (a default returning an empty set) and
+    dan200.computercraft.api.peripheral.PeripheralTypes, which unions it with
+    this fork's own IMultiTypePeripheral so a peripheral may implement either,
+    both or neither. The behaviour is upstream's; PeripheralTypes is this
+    project's code, and it sorts additional types because upstream returns a
+    Set and peripheral.getType() should not return a different order per run.
+
+  - the peripheral decorator seam, dan200.computercraft.api.peripheral.
+    IPeripheralDecorator, is this project's own addition: it has no upstream
+    equivalent. A provider can only answer for a block and the first non-null
+    result wins, so there was no way to add a method to a peripheral
+    ComputerCraft had already resolved -- its generic inventory/fluid_storage/
+    energy_storage, its own blocks, or another mod's result. Code with no
+    registered decorator behaves exactly as before.
+
+  - one deliberate behavioural divergence in peripheral resolution:
+    getPeripheralAt consults the generic capability provider in a second pass,
+    after every registered provider, which is the order CC: Tweaked uses
+    (impl.Peripherals#getPeripheral: explicit peripheral, registered providers,
+    then the generic lookups). ComputerCraft 1.7.10 built the generic
+    peripherals inside its own provider, so an add-on provider registered after
+    it never saw an inventory tile. peripheral.genericProviderLast=false in
+    ComputerCraft.cfg restores the old ordering. Related: a provider that throws
+    is now logged once and skipped, where the old code swallowed the exception
+    with an empty catch.
+
   - the turtle refuel handler registry, ported from CC: Tweaked 1.120.2:
       * dan200.computercraft.api.turtle.TurtleRefuelHandler
       * dan200.computercraft.impl.TurtleRefuelHandlers
