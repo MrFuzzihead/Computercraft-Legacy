@@ -8,6 +8,7 @@ import dan200.computercraft.api.filesystem.IMount;
 import dan200.computercraft.api.filesystem.IWritableMount;
 import dan200.computercraft.api.media.IMediaProvider;
 import dan200.computercraft.api.peripheral.IPeripheral;
+import dan200.computercraft.api.peripheral.IPeripheralDecorator;
 import dan200.computercraft.api.peripheral.IPeripheralProvider;
 import dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory;
 import dan200.computercraft.api.permissions.ITurtlePermissionProvider;
@@ -34,6 +35,7 @@ public final class ComputerCraftAPI {
     private static Method computerCraft_registerPocketUpgrade = null;
     private static Method computerCraft_registerEnergyAdapterFactory = null;
     private static Method computerCraft_getPeripheralAt = null;
+    private static Method computerCraft_registerPeripheralDecorator = null;
 
     public static boolean isInstalled() {
         findCC();
@@ -243,6 +245,35 @@ public final class ComputerCraftAPI {
         return null;
     }
 
+    /**
+     * Registers a decorator, which may wrap a peripheral ComputerCraft has already resolved.
+     *
+     * <p>
+     * A provider answers for a block and the first non-null result wins, so nothing can add a method to an existing
+     * peripheral through that route. A decorator runs afterwards and may return a replacement — the one-line body is
+     * {@code GenericCombinedPeripheral.create(Arrays.asList(base, myModule), tile)}, which keeps the target, the type
+     * list and {@code equals} correct.
+     * </p>
+     *
+     * <p>
+     * Safe to call from {@code preInit}: the chain is stored mod-wide, not owned by a provider, and it is consulted
+     * after the whole provider chain regardless of registration time.
+     * </p>
+     *
+     * @param decorator the decorator to add; ignored when null
+     * @see IPeripheralDecorator
+     */
+    public static void registerPeripheralDecorator(IPeripheralDecorator decorator) {
+        if (decorator != null) {
+            findCC();
+            if (computerCraft_registerPeripheralDecorator != null) {
+                try {
+                    computerCraft_registerPeripheralDecorator.invoke(null, decorator);
+                } catch (Exception var2) {}
+            }
+        }
+    }
+
     private static void findCC() {
         if (!ccSearched) {
             try {
@@ -287,6 +318,9 @@ public final class ComputerCraftAPI {
                 computerCraft_getPeripheralAt = findCCMethod(
                     "getPeripheralAt",
                     new Class[] { World.class, int.class, int.class, int.class, int.class });
+                computerCraft_registerPeripheralDecorator = findCCMethod(
+                    "registerPeripheralDecorator",
+                    new Class[] { IPeripheralDecorator.class });
             } catch (Exception var4) {
                 // Do not reference ComputerCraft.logger here: this lookup also runs when the mod is absent.
                 org.apache.logging.log4j.LogManager.getLogger("ComputerCraftAPI")

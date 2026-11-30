@@ -1,5 +1,7 @@
 package dan200.computercraft.gametest;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import net.minecraft.block.Block;
@@ -12,6 +14,7 @@ import net.minecraft.world.World;
 import dan200.computercraft.ComputerCraft;
 import dan200.computercraft.api.peripheral.IMultiTypePeripheral;
 import dan200.computercraft.api.peripheral.IPeripheral;
+import dan200.computercraft.api.peripheral.IPeripheralDecorator;
 import dan200.computercraft.api.peripheral.IPeripheralProvider;
 import dan200.computercraft.api.peripheral.IPeripheralTargeted;
 import dan200.computercraft.api.turtle.ITurtleUpgrade;
@@ -68,6 +71,7 @@ final class ServerGameTests {
         checkEarlyProviderBeatsGenericModules(world);
         checkResolutionIsEqualButNotIdentical(world);
         checkProviderRegisteredAfterComputerCraftBeatsTheGenericLayer(world);
+        checkDecoratorExtendsAnExistingPeripheral(world);
         checkCableReportsEveryType(world);
         checkBlockProtectionIsReachable(world);
 
@@ -248,6 +252,58 @@ final class ServerGameTests {
         check(
             "a provider registered after ComputerCraft wins over the generic layer",
             after instanceof ProbePeripheral);
+    }
+
+    /**
+     * A decorator can add a method to a peripheral ComputerCraft already resolved — the one thing a provider cannot do.
+     *
+     * <p>
+     * The decorator is keyed on a dispenser rather than a chest so it cannot disturb the chest the computer phase
+     * relies on: decorators, like providers, stay registered for the rest of the run.
+     * </p>
+     */
+    private static void checkDecoratorExtendsAnExistingPeripheral(World world) {
+        TileEntity dispenser = place(world, 4, Blocks.dispenser);
+        check("dispenser has a tile entity", dispenser != null);
+
+        IPeripheral before = resolve(world, 4);
+        check("dispenser resolves as inventory", before != null && "inventory".equals(before.getType()));
+
+        ComputerCraft.registerPeripheralDecorator(new IPeripheralDecorator() {
+
+            @Override
+            public IPeripheral decorate(World world, int x, int y, int z, int side, IPeripheral base) {
+                if (world.getBlock(x, y, z) != Blocks.dispenser) {
+                    return base;
+                }
+                return dan200.computercraft.api.peripheral.generic.GenericCombinedPeripheral.create(
+                    Arrays.asList(base, new ProbePeripheral(world.getTileEntity(x, y, z))),
+                    world.getTileEntity(x, y, z));
+            }
+        });
+
+        IPeripheral after = resolve(world, 4);
+        check("decorated dispenser is still a peripheral", after != null);
+        if (after == null) {
+            return;
+        }
+
+        List<String> methods = Arrays.asList(after.getMethodNames());
+        check(
+            "decorated peripheral keeps the inventory methods",
+            methods.contains("size") && methods.contains("pushItems"));
+        check("decorated peripheral gained the decorator's method", methods.contains("ping"));
+
+        check(
+            "decorated peripheral is multi-typed",
+            after instanceof IMultiTypePeripheral && Arrays.asList(((IMultiTypePeripheral) after).getTypes())
+                .contains("inventory")
+                && Arrays.asList(((IMultiTypePeripheral) after).getTypes())
+                    .contains(ProbePeripheral.TYPE));
+
+        check(
+            "decorated peripheral still forwards its target",
+            after instanceof IPeripheralTargeted && ((IPeripheralTargeted) after).getTarget() == dispenser);
     }
 
     private static void checkCableReportsEveryType(World world) {

@@ -41,6 +41,7 @@ import dan200.computercraft.api.filesystem.IWritableMount;
 import dan200.computercraft.api.media.IMedia;
 import dan200.computercraft.api.media.IMediaProvider;
 import dan200.computercraft.api.peripheral.IPeripheral;
+import dan200.computercraft.api.peripheral.IPeripheralDecorator;
 import dan200.computercraft.api.peripheral.IPeripheralProvider;
 import dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory;
 import dan200.computercraft.api.permissions.ITurtlePermissionProvider;
@@ -207,6 +208,13 @@ public class ComputerCraft {
      * @see #registerEnergyAdapterFactory
      */
     private static volatile List<IEnergyAdapterFactory> energyAdapterFactories = java.util.Collections.emptyList();
+    /** Highest priority first; ties keep registration order. See {@link #registerPeripheralDecorator}. */
+    private static volatile List<IPeripheralDecorator> peripheralDecorators = java.util.Collections.emptyList();
+    /**
+     * Set while a decorator is running, so a decorator that calls back into {@link #getPeripheralAt} for the same
+     * position gets the undecorated peripheral instead of recursing until the stack ends.
+     */
+    private static final ThreadLocal<Boolean> s_decorating = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static List<IBundledRedstoneProvider> bundledRedstoneProviders = new ArrayList<>();
     private static List<IMediaProvider> mediaProviders = new ArrayList<>();
     private static List<ITurtlePermissionProvider> permissionProviders = new ArrayList<>();
@@ -653,6 +661,38 @@ public class ComputerCraft {
         return energyAdapterFactories;
     }
 
+    /**
+     * Registers a decorator, which may wrap a peripheral ComputerCraft has already resolved.
+     *
+     * <p>
+     * Decorators run after the whole provider chain, so they reach peripherals no provider of yours can:
+     * ComputerCraft's
+     * own {@code inventory} / {@code fluid_storage} / {@code energy_storage}, its blocks, and other mods' results.
+     * They run in descending {@link IPeripheralDecorator#getPriority() priority}, each seeing the previous one's
+     * result.
+     * </p>
+     *
+     * @param decorator the decorator to add; ignored if null or already registered
+     * @see dan200.computercraft.api.ComputerCraftAPI#registerPeripheralDecorator
+     */
+    public static synchronized void registerPeripheralDecorator(IPeripheralDecorator decorator) {
+        if (decorator == null || peripheralDecorators.contains(decorator)) {
+            return;
+        }
+        List<IPeripheralDecorator> next = new ArrayList<>(peripheralDecorators);
+        next.add(decorator);
+        // Stable sort: java.util.List#sort is, so equal priorities keep registration order.
+        next.sort((a, b) -> Integer.compare(b.getPriority(), a.getPriority()));
+        peripheralDecorators = java.util.Collections.unmodifiableList(next);
+    }
+
+    /**
+     * @return the registered decorators, highest priority first; never null
+     */
+    public static List<IPeripheralDecorator> getPeripheralDecorators() {
+        return peripheralDecorators;
+    }
+
     public static void registerBundledRedstoneProvider(IBundledRedstoneProvider provider) {
         if (provider != null && !bundledRedstoneProviders.contains(provider)) {
             bundledRedstoneProviders.add(provider);
@@ -672,7 +712,53 @@ public class ComputerCraft {
             // becomes inventory/fluid_storage/energy_storage. See GenericPeripheralProvider.
             peripheral = findPeripheral(world, x, y, z, side, genericPeripheralProviders);
         }
-        return peripheral;
+        return decoratePeripheral(world, x, y, z, side, peripheral);
+    }
+
+    /**
+     * Runs the decorator chain over a resolved peripheral.
+     *
+     * <p>
+     * Decorators are consulted on every resolution, which happens per side per neighbour change, so they are expected
+     * to be cheap and stateless; the merge primitive exists so that is easy to obey.
+     * </p>
+     */
+    private static IPeripheral decoratePeripheral(World world, int x, int y, int z, int side, IPeripheral base) {
+        if (base == null || peripheralDecorators.isEmpty() || s_decorating.get()) {
+            return base;
+        }
+
+        IPeripheral current = base;
+        s_decorating.set(Boolean.TRUE);
+        try {
+            for (IPeripheralDecorator decorator : peripheralDecorators) {
+                try {
+                    IPeripheral decorated = decorator.decorate(world, x, y, z, side, current);
+                    if (decorated != null) {
+                        current = decorated;
+                    }
+                } catch (Exception e) {
+                    if (s_failedPeripheralDecorators.add(decorator)) {
+                        logger.error(
+                            "Peripheral decorator " + decorator.getClass()
+                                .getName()
+                                + " errored while decorating "
+                                + x
+                                + ","
+                                + y
+                                + ","
+                                + z
+                                + " side "
+                                + side
+                                + "; it will be skipped from now on (further failures from it are not logged)",
+                            e);
+                    }
+                }
+            }
+        } finally {
+            s_decorating.set(Boolean.FALSE);
+        }
+        return current;
     }
 
     /**
@@ -681,6 +767,10 @@ public class ComputerCraft {
      */
     private static final java.util.Set<IPeripheralProvider> s_failedPeripheralProviders = java.util.Collections
         .newSetFromMap(new java.util.WeakHashMap<IPeripheralProvider, Boolean>());
+
+    /** Decorators already reported as broken, for the same reason as {@link #s_failedPeripheralProviders}. */
+    private static final java.util.Set<IPeripheralDecorator> s_failedPeripheralDecorators = java.util.Collections
+        .newSetFromMap(new java.util.WeakHashMap<IPeripheralDecorator, Boolean>());
 
     /**
      * Asks each provider in turn and returns the first non-null result.

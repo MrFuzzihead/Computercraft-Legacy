@@ -229,6 +229,30 @@ class AddonApiSurfaceTest {
         assertTrue(Modifier.isStatic(create.getModifiers()), "create must be static");
     }
 
+    @Test
+    void peripheralsCanBeDecorated() {
+        assertPublicReturning(
+            ComputerCraftAPI.class,
+            "registerPeripheralDecorator",
+            void.class,
+            dan200.computercraft.api.peripheral.IPeripheralDecorator.class);
+        assertInterfaceMethod(
+            dan200.computercraft.api.peripheral.IPeripheralDecorator.class,
+            "decorate",
+            IPeripheral.class,
+            World.class,
+            int.class,
+            int.class,
+            int.class,
+            int.class,
+            IPeripheral.class);
+        // Defaulted so a decorator with no ordering requirement can be a lambda.
+        assertDefaultInterfaceMethod(
+            dan200.computercraft.api.peripheral.IPeripheralDecorator.class,
+            "getPriority",
+            int.class);
+    }
+
     private static void assertInterfaceMethod(Class<?> owner, String name, Class<?> returnType, Class<?>... params) {
         Method method;
         try {
