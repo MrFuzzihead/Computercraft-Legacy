@@ -12,6 +12,9 @@ import net.minecraftforge.fluids.IFluidHandler;
 import dan200.computercraft.ComputerCraft;
 import dan200.computercraft.api.peripheral.IPeripheral;
 import dan200.computercraft.api.peripheral.IPeripheralProvider;
+import dan200.computercraft.api.peripheral.generic.GenericCombinedPeripheral;
+import dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory;
+import dan200.computercraft.api.peripheral.generic.IEnergyStorageAdapter;
 import dan200.computercraft.shared.peripheral.inventory.InventoryPeripheral;
 
 /**

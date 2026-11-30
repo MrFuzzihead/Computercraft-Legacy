@@ -5,8 +5,8 @@ import net.minecraft.tileentity.TileEntity;
 import cofh.api.energy.IEnergyProvider;
 import cofh.api.energy.IEnergyReceiver;
 import cofh.api.energy.IEnergyStorage;
-import dan200.computercraft.shared.peripheral.generic.IEnergyAdapterFactory;
-import dan200.computercraft.shared.peripheral.generic.IEnergyStorageAdapter;
+import dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory;
+import dan200.computercraft.api.peripheral.generic.IEnergyStorageAdapter;
 
 /**
  * {@link IEnergyAdapterFactory} that recognises CoFH RF blocks.

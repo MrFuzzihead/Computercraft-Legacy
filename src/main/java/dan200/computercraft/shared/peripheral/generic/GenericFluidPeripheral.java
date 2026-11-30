@@ -12,6 +12,7 @@ import dan200.computercraft.api.lua.ILuaTask;
 import dan200.computercraft.api.lua.LuaException;
 import dan200.computercraft.api.peripheral.IComputerAccess;
 import dan200.computercraft.api.peripheral.IPeripheral;
+import dan200.computercraft.api.peripheral.generic.IFluidHandlerPeripheral;
 import dan200.computercraft.shared.util.FluidUtil;
 
 /**

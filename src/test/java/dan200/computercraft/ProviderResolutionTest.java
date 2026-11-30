@@ -3,6 +3,7 @@ package dan200.computercraft;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import java.lang.reflect.Field;
@@ -117,6 +118,32 @@ class ProviderResolutionTest {
         ComputerCraft.registerPeripheralProvider(new FixedProvider(null));
 
         assertNull(resolve());
+    }
+
+    @Test
+    void thePublicApiResolvesThroughTheSameChain() {
+        ComputerCraft.peripheralGenericProviderLast = true;
+
+        IPeripheral addon = new StubPeripheral("machine");
+        ComputerCraft.registerPeripheralProvider(new FixedProvider(addon));
+
+        // This is the hook a proxy block or a composite needs: "what would peripheral.wrap give me here", without
+        // having to reach `ComputerCraft` (the mod class) from an add-on.
+        assertSame(addon, dan200.computercraft.api.ComputerCraftAPI.getPeripheralAt(mock(World.class), 0, 0, 0, 0));
+    }
+
+    @Test
+    void thePublicApiRegistersAnEnergyAdapterFactory() {
+        // The factory is intentionally inert: it stays registered for the rest of the JVM, and a test that made it
+        // claim tiles would leak into every later peripheral lookup.
+        dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory factory = tile -> null;
+
+        dan200.computercraft.api.ComputerCraftAPI.registerEnergyAdapterFactory(factory);
+
+        assertTrue(
+            ComputerCraft.getEnergyAdapterFactories()
+                .contains(factory),
+            "the reflective hook must reach ComputerCraft.registerEnergyAdapterFactory");
     }
 
     // ---------------------------------------------------------------------------------------------------------

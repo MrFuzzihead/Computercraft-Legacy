@@ -12,8 +12,8 @@ import net.minecraft.world.World;
 import org.junit.jupiter.api.Test;
 
 import dan200.computercraft.ComputerCraft;
+import dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory;
 import dan200.computercraft.shared.peripheral.generic.GenericPeripheralProvider;
-import dan200.computercraft.shared.peripheral.generic.IEnergyAdapterFactory;
 
 /**
  * Regression tests for optional CoFH RF class loading.
