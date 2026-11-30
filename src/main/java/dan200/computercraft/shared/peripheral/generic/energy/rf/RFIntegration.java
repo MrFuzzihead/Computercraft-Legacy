@@ -1,7 +1,7 @@
 package dan200.computercraft.shared.peripheral.generic.energy.rf;
 
 import cpw.mods.fml.common.Loader;
-import dan200.computercraft.shared.peripheral.common.DefaultPeripheralProvider;
+import dan200.computercraft.ComputerCraft;
 
 /**
  * Class-load isolation shim for the CoFH RF integration.
@@ -24,7 +24,7 @@ public final class RFIntegration {
     private static final String COFH_MODID = "CoFHCore";
 
     /**
-     * Registers the CoFH RF adapter factory with the given provider.
+     * Registers the CoFH RF adapter factory.
      *
      * <p>
      * The RF API is an optional compile-time dependency. Do not instantiate the
@@ -33,14 +33,17 @@ public final class RFIntegration {
      * wrap this call in a {@code try/catch (NoClassDefFoundError)} as a final guard.
      * </p>
      *
-     * @param provider the provider to register the RF factory with
+     * <p>
+     * Registers with the mod-wide factory list rather than a provider instance, so the factory is visible to the
+     * generic peripheral provider wherever it ends up in the resolution order, and to an add-on's own composite.
+     * </p>
      */
-    public static void register(DefaultPeripheralProvider provider) {
+    public static void register() {
         if (!isRFAvailable()) {
             return;
         }
 
-        provider.addEnergyFactory(new RFEnergyAdapterFactory());
+        ComputerCraft.registerEnergyAdapterFactory(new RFEnergyAdapterFactory());
     }
 
     private static boolean isRFAvailable() {

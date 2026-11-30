@@ -69,6 +69,7 @@ import dan200.computercraft.shared.peripheral.chatbox.BlockChatBox;
 import dan200.computercraft.shared.peripheral.common.BlockCable;
 import dan200.computercraft.shared.peripheral.common.BlockPeripheral;
 import dan200.computercraft.shared.peripheral.diskdrive.TileDiskDrive;
+import dan200.computercraft.shared.peripheral.generic.IEnergyAdapterFactory;
 import dan200.computercraft.shared.peripheral.modem.BlockAdvancedWirelessModem;
 import dan200.computercraft.shared.peripheral.modem.BlockWiredModemFull;
 import dan200.computercraft.shared.peripheral.printer.TilePrinter;
@@ -173,6 +174,19 @@ public class ComputerCraft {
     public static int speaker_audio_range = 256;
     public static String speaker_transport_format = "dfpwm";
     public static int chatbox_max_range = -1;
+    /**
+     * Whether the generic capability providers ({@code inventory} / {@code fluid_storage} / {@code energy_storage})
+     * are consulted after every registered provider, as CC: Tweaked does, instead of at the point ComputerCraft
+     * registers them.
+     *
+     * <p>
+     * When true (the default), an add-on provider always sees a machine tile before it becomes {@code inventory},
+     * which is what lets an add-on extend that machine. When false, the old behaviour is restored: a block mods are
+     * likely to adapt is already wrapped by the time their provider runs. Config key
+     * {@code peripheral.genericProviderLast}.
+     * </p>
+     */
+    public static boolean peripheralGenericProviderLast = true;
     public static int npc_detector_max_range = 64;
     public static int computerSpaceLimit = 1000000;
     public static int floppySpaceLimit = 125000;
@@ -182,6 +196,17 @@ public class ComputerCraft {
     public static FMLEventChannel networkEventChannel;
     public static CreativeTabMain mainCreativeTab;
     private static List<IPeripheralProvider> peripheralProviders = new ArrayList<>();
+    /**
+     * Providers consulted only after every entry in {@link #peripheralProviders} has said no, so that the generic
+     * capability peripherals never shadow an add-on's result. See {@link #peripheralGenericProviderLast}.
+     */
+    private static List<IPeripheralProvider> genericPeripheralProviders = new ArrayList<>();
+    /**
+     * Copy-on-write list: read on every peripheral lookup, written only during init.
+     *
+     * @see #registerEnergyAdapterFactory
+     */
+    private static volatile List<IEnergyAdapterFactory> energyAdapterFactories = java.util.Collections.emptyList();
     private static List<IBundledRedstoneProvider> bundledRedstoneProviders = new ArrayList<>();
     private static List<IMediaProvider> mediaProviders = new ArrayList<>();
     private static List<ITurtlePermissionProvider> permissionProviders = new ArrayList<>();
@@ -341,6 +366,11 @@ public class ComputerCraft {
         prop = config.get("general", "speaker_transport_format", speaker_transport_format);
         prop.comment = "The format to use for transmitting audio from speakers: 'dfpwm' (compressed, default) or 'pcm' (lossless).";
         speaker_transport_format = prop.getString();
+        prop = config.get("peripheral", "genericProviderLast", peripheralGenericProviderLast);
+        prop.comment = "Consult the generic inventory/fluid_storage/energy_storage provider after every registered "
+            + "peripheral provider (CC: Tweaked's order) instead of at ComputerCraft's registration point. Setting "
+            + "this to false restores the old behaviour, where an add-on provider never sees an inventory tile.";
+        peripheralGenericProviderLast = prop.getBoolean(peripheralGenericProviderLast);
         config.save();
         networkEventChannel = NetworkRegistry.INSTANCE.newEventDrivenChannel("CC");
         networkEventChannel.register(new PacketHandler());
@@ -573,6 +603,56 @@ public class ComputerCraft {
         }
     }
 
+    /**
+     * Registers a provider of ComputerCraft's own generic capability peripherals.
+     *
+     * <p>
+     * With {@link #peripheralGenericProviderLast} (the default) the provider goes into the second pass, so it is only
+     * asked after every ordinary provider has declined. With it disabled the provider is registered as an ordinary
+     * one, which reproduces the pre-3.4 ordering for packs that need it.
+     * </p>
+     *
+     * @param provider the provider to add; ignored if null or already registered
+     */
+    public static void registerGenericPeripheralProvider(IPeripheralProvider provider) {
+        if (provider == null) {
+            return;
+        }
+        List<IPeripheralProvider> target = peripheralGenericProviderLast ? genericPeripheralProviders
+            : peripheralProviders;
+        if (!target.contains(provider)) {
+            target.add(provider);
+        }
+    }
+
+    /**
+     * Registers a factory that adapts tiles into an {@code energy_storage} peripheral.
+     *
+     * <p>
+     * This is how an add-on adds an energy system ComputerCraft does not know about (EU, MJ, ...) without shadowing
+     * the type. Factories are asked in registration order and the first one that recognises a tile wins, so register
+     * more specific factories first. The built-in CoFH RF factory is registered by ComputerCraft at init.
+     * </p>
+     *
+     * @param factory the factory to add; ignored if null or already registered
+     * @see dan200.computercraft.api.ComputerCraftAPI#registerEnergyAdapterFactory
+     */
+    public static synchronized void registerEnergyAdapterFactory(IEnergyAdapterFactory factory) {
+        if (factory == null || energyAdapterFactories.contains(factory)) {
+            return;
+        }
+        List<IEnergyAdapterFactory> next = new ArrayList<>(energyAdapterFactories);
+        next.add(factory);
+        energyAdapterFactories = java.util.Collections.unmodifiableList(next);
+    }
+
+    /**
+     * @return the registered energy adapter factories, in registration order; never null
+     */
+    public static List<IEnergyAdapterFactory> getEnergyAdapterFactories() {
+        return energyAdapterFactories;
+    }
+
     public static void registerBundledRedstoneProvider(IBundledRedstoneProvider provider) {
         if (provider != null && !bundledRedstoneProviders.contains(provider)) {
             bundledRedstoneProviders.add(provider);
@@ -586,15 +666,56 @@ public class ComputerCraft {
     }
 
     public static IPeripheral getPeripheralAt(World world, int x, int y, int z, int side) {
-        for (IPeripheralProvider handler : peripheralProviders) {
+        IPeripheral peripheral = findPeripheral(world, x, y, z, side, peripheralProviders);
+        if (peripheral == null) {
+            // Second pass: the generic capability providers, so an add-on always gets a chance at a tile before it
+            // becomes inventory/fluid_storage/energy_storage. See GenericPeripheralProvider.
+            peripheral = findPeripheral(world, x, y, z, side, genericPeripheralProviders);
+        }
+        return peripheral;
+    }
+
+    /**
+     * Providers already reported as broken, so a bug does not flood the log once per lookup (which happens per
+     * neighbour change, per side, per computer).
+     */
+    private static final java.util.Set<IPeripheralProvider> s_failedPeripheralProviders = java.util.Collections
+        .newSetFromMap(new java.util.WeakHashMap<IPeripheralProvider, Boolean>());
+
+    /**
+     * Asks each provider in turn and returns the first non-null result.
+     *
+     * <p>
+     * A provider that throws is skipped and reported once. Before this, the exception was swallowed silently, so an
+     * add-on provider that always threw looked exactly like one that always declined.
+     * </p>
+     */
+    private static IPeripheral findPeripheral(World world, int x, int y, int z, int side,
+        List<IPeripheralProvider> providers) {
+        for (IPeripheralProvider handler : providers) {
             try {
                 IPeripheral peripheral = handler.getPeripheral(world, x, y, z, side);
                 if (peripheral != null) {
                     return peripheral;
                 }
-            } catch (Exception var8) {}
+            } catch (Exception e) {
+                if (s_failedPeripheralProviders.add(handler)) {
+                    logger.error(
+                        "Peripheral provider " + handler.getClass()
+                            .getName()
+                            + " errored while resolving "
+                            + x
+                            + ","
+                            + y
+                            + ","
+                            + z
+                            + " side "
+                            + side
+                            + "; it will be skipped from now on (further failures from it are not logged)",
+                        e);
+                }
+            }
         }
-
         return null;
     }
 

@@ -81,6 +81,7 @@ import dan200.computercraft.shared.peripheral.common.ItemPeripheral;
 import dan200.computercraft.shared.peripheral.common.PeripheralItemFactory;
 import dan200.computercraft.shared.peripheral.diskdrive.ContainerDiskDrive;
 import dan200.computercraft.shared.peripheral.diskdrive.TileDiskDrive;
+import dan200.computercraft.shared.peripheral.generic.GenericPeripheralProvider;
 import dan200.computercraft.shared.peripheral.generic.energy.rf.RFIntegration;
 import dan200.computercraft.shared.peripheral.modem.BlockAdvancedWirelessModem;
 import dan200.computercraft.shared.peripheral.modem.BlockWiredModemFull;
@@ -670,11 +671,17 @@ public abstract class ComputerCraftProxyCommon implements IComputerCraftProxy {
             ComputerCraftAPI.registerPeripheralProvider(new CommandBlockPeripheralProvider());
         }
 
-        DefaultPeripheralProvider defaultProvider = new DefaultPeripheralProvider();
+        // CoFH RF first, so the generic provider can see the factory when it is built.
         try {
-            RFIntegration.register(defaultProvider);
+            RFIntegration.register();
         } catch (NoClassDefFoundError ignored) {}
-        ComputerCraftAPI.registerPeripheralProvider(defaultProvider);
+
+        // ComputerCraft's own blocks and the generic capability peripherals are separate providers now.
+        // getPeripheralAt consults the generic one in a second pass (CC: Tweaked's order) unless
+        // peripheral.genericProviderLast is off, in which case registerGenericPeripheralProvider puts it in the
+        // ordinary list here, after the tiles -- which is the pre-3.4 ordering.
+        ComputerCraftAPI.registerPeripheralProvider(new DefaultPeripheralProvider());
+        ComputerCraft.registerGenericPeripheralProvider(new GenericPeripheralProvider());
 
         ComputerCraftAPI.registerBundledRedstoneProvider(new DefaultBundledRedstoneProvider());
         ComputerCraftAPI.registerMediaProvider(new DefaultMediaProvider());

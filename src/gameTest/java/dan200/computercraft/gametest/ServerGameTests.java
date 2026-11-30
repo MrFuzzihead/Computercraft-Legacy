@@ -67,7 +67,7 @@ final class ServerGameTests {
         checkChestResolvesAsInventory(world);
         checkEarlyProviderBeatsGenericModules(world);
         checkResolutionIsEqualButNotIdentical(world);
-        checkLateProviderIsNeverConsultedForAClaimedTile(world);
+        checkProviderRegisteredAfterComputerCraftBeatsTheGenericLayer(world);
         checkCableReportsEveryType(world);
         checkBlockProtectionIsReachable(world);
 
@@ -213,28 +213,41 @@ final class ServerGameTests {
     }
 
     /**
-     * A provider registered after ComputerCraft's is consulted only for blocks ComputerCraft did *not* claim, so for a
-     * chest it does not run at all. Pinned because it decides whether a plain {@code init}-time provider is enough
-     * (it is not): the walk stops at the first non-null result. Registered from {@code preInit}, the same provider
-     * wins instead — that is the preceding check.
+     * The generic {@code inventory} provider is consulted only after every registered provider, so a provider
+     * registered <em>after</em> ComputerCraft still wins for a tile that would otherwise become {@code inventory}.
+     *
+     * <p>
+     * This is the property that makes an add-on able to extend a machine at all. It is also the one that changed:
+     * the generic provider used to be part of ComputerCraft's own provider, registered at init, so anything registered
+     * later never saw an inventory tile. A hopper is used rather than the chest the computer test relies on, because
+     * the claiming provider stays registered for the rest of the run.
+     * </p>
      */
-    private static void checkLateProviderIsNeverConsultedForAClaimedTile(World world) {
-        final int[] lookups = new int[1];
+    private static void checkProviderRegisteredAfterComputerCraftBeatsTheGenericLayer(World world) {
+        TileEntity hopper = place(world, 3, Blocks.hopper);
+        check("hopper has a tile entity", hopper != null);
+        check("hopper tile is an IInventory", hopper instanceof IInventory);
+
+        IPeripheral before = resolve(world, 3);
+        check(
+            "an unclaimed inventory tile still resolves as inventory",
+            before != null && "inventory".equals(before.getType()));
+
         ComputerCraft.registerPeripheralProvider(new IPeripheralProvider() {
 
             @Override
             public IPeripheral getPeripheral(World world, int x, int y, int z, int side) {
-                if (world.getBlock(x, y, z) != Blocks.chest) {
+                if (world.getBlock(x, y, z) != Blocks.hopper) {
                     return null;
                 }
-                lookups[0]++;
                 return new ProbePeripheral(world.getTileEntity(x, y, z));
             }
         });
 
-        IPeripheral peripheral = resolve(world, 0);
-        check("chest still resolves as inventory", peripheral != null && "inventory".equals(peripheral.getType()));
-        check("provider registered after ComputerCraft is not consulted for a claimed block", lookups[0] == 0);
+        IPeripheral after = resolve(world, 3);
+        check(
+            "a provider registered after ComputerCraft wins over the generic layer",
+            after instanceof ProbePeripheral);
     }
 
     private static void checkCableReportsEveryType(World world) {
