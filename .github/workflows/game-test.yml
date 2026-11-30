@@ -40,6 +40,12 @@ jobs:
       - name: Accept the Minecraft EULA
         run: mkdir -p run/server && echo "eula=true" > run/server/eula.txt
 
+      - name: Make the Gradle wrapper executable
+        # gradlew is committed as mode 100644 on this repo (a Windows checkout set it), so a Linux
+        # runner gets "Permission denied" instead of running the wrapper. The index mode is fixed on
+        # this branch as well; this step keeps the jobs working even if the bit is lost again.
+        run: chmod +x ./gradlew
+
       - name: Run the game tests
         run: ./gradlew gameTestServer --stacktrace
 
@@ -79,6 +85,12 @@ jobs:
       - name: Accept the Minecraft EULA
         run: mkdir -p run/server && echo "eula=true" > run/server/eula.txt
 
+      - name: Make the Gradle wrapper executable
+        # gradlew is committed as mode 100644 on this repo (a Windows checkout set it), so a Linux
+        # runner gets "Permission denied" instead of running the wrapper. The index mode is fixed on
+        # this branch as well; this step keeps the jobs working even if the bit is lost again.
+        run: chmod +x ./gradlew
+
       - name: Boot the server
         run: ./gradlew runServer25 -PsmokeTest --stacktrace
 
@@ -117,6 +129,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb libgl1 libglx-mesa0 libgl1-mesa-dri libglu1-mesa
+
+      - name: Make the Gradle wrapper executable
+        # gradlew is committed as mode 100644 on this repo (a Windows checkout set it), so a Linux
+        # runner gets "Permission denied" instead of running the wrapper. The index mode is fixed on
+        # this branch as well; this step keeps the jobs working even if the bit is lost again.
+        run: chmod +x ./gradlew
 
       - name: Boot the client
         env:
