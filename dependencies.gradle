@@ -72,8 +72,11 @@ dependencies {
 
     runtimeOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughItems:2.9.1-GTNH:dev")
 
-    // Unit testing
+    // Unit testing. JUnit 5 is the platform (`useJUnitPlatform()` is set in addon.gradle.kts); mockito-core is the
+    // engine, and mockito-junit-jupiter adds @ExtendWith(MockitoExtension.class) so a test can declare its mocks
+    // rather than call Mockito.mock by hand. Keep both Mockito artifacts on the same version.
     testImplementation("org.junit.jupiter:junit-jupiter:5.8.2")
     testImplementation("org.mockito:mockito-core:4.8.0")
+    testImplementation("org.mockito:mockito-junit-jupiter:4.8.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

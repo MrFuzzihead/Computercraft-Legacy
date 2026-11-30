@@ -127,6 +127,21 @@ That backport is substantial, and predates the Minecraft
     ComputerCraft-only world is affected, since every writer of that key in
     this mod goes through PocketUpgrades. No upstream code is involved.
 
+  - one deliberate divergence in `assets/computercraft/lua/bios.lua`: the ROM
+    API lists from `fs.list("rom/apis")`, `rom/apis/turtle` and
+    `rom/apis/pocket` are sorted before they are loaded. Neither
+    ComputerCraft 1.7.10 nor CC: Tweaked sorts, and the ROM is not
+    order-independent: `rom/apis/colours` reads `colors` while it loads, so
+    `colors` must come first. A jar's zip entry order and NTFS are both
+    alphabetical, which is why the unsorted loop worked in game and on Windows;
+    ext4 returns hash order, where `colours` can be listed first. That failed 44
+    headless BIOS tests on Linux with a blank terminal, because the resulting
+    error was printed through `printError`, which reads `colors.red`.
+    `printError` now also degrades to plain output when `colors` is absent, so a
+    failed API prints its own error instead of taking the boot down silently.
+    Sorting makes a directory mount agree with the shipped jar; no upstream code
+    is involved.
+
   - two behaviour fixes in this project's own pocket code, both consequences of
     the pocket upgrade registry below: `pocket.equipBack()` now installs any
     *registered* upgrade's item, where the scan used to require an

@@ -243,13 +243,16 @@ function print( ... )
 end
 
 function printError( ... )
+    -- colors is loaded late in the API pass, so an API that fails before it would otherwise turn its
+    -- own error message into "attempt to index global 'colors'" here -- and print nothing at all.
+    local bColour = term.isColour() and colors ~= nil
     local oldColour
-    if term.isColour() then
+    if bColour then
         oldColour = term.getTextColour()
         term.setTextColour( colors.red )
     end
     print( ... )
-    if term.isColour() then
+    if bColour then
         term.setTextColour( oldColour )
     end
 end
@@ -951,8 +954,15 @@ function fs.complete( sPath, sLocation, bIncludeFiles, bIncludeDirs )
 end
 
 -- Load APIs
+--
+-- The filesystem does not promise an order, and the ROM is NOT order-independent:
+-- rom/apis/colours reads `colors` while it loads, so it has to come after it. A jar's zip entry
+-- order and NTFS are both alphabetical, ext4 is not, so sort explicitly. Without this a directory
+-- mount (the unit tests) can load colours first and the boot dies before it prints anything --
+-- see docs/TEST_HARNESS.md.
 local bAPIError = false
 local tApis = fs.list( "rom/apis" )
+table.sort( tApis )
 for n,sFile in ipairs( tApis ) do
     if string.sub( sFile, 1, 1 ) ~= "." then
         local sPath = fs.combine( "rom/apis", sFile )
@@ -967,6 +977,7 @@ end
 if turtle then
     -- Load turtle APIs
     local tApis = fs.list( "rom/apis/turtle" )
+    table.sort( tApis )
     for n,sFile in ipairs( tApis ) do
         if string.sub( sFile, 1, 1 ) ~= "." then
             local sPath = fs.combine( "rom/apis/turtle", sFile )
@@ -982,6 +993,7 @@ end
 if pocket and fs.isDir( "rom/apis/pocket" ) then
     -- Load pocket APIs
     local tApis = fs.list( "rom/apis/pocket" )
+    table.sort( tApis )
     for n,sFile in ipairs( tApis ) do
         if string.sub( sFile, 1, 1 ) ~= "." then
             local sPath = fs.combine( "rom/apis/pocket", sFile )

@@ -1,0 +1,150 @@
+name: Game tests
+
+# The reusable GTNH build workflow runs unit tests only. These jobs boot a real game so the mod is
+# exercised against Forge, Minecraft and a live world at least once per change:
+#
+#   game-test     -> ./gradlew gameTestServer, which runs the assertions in src/gameTest/java and
+#                    exits with their result (CC_GAMETEST_OK / CC_GAMETEST_FAILED)
+#   server-smoke  -> ./gradlew runServer25 -PsmokeTest, which boots and exits at world load
+#                    (CC_SMOKE_TEST_OK)
+#   client-smoke  -> the same on the client under Xvfb; non-blocking because it depends on graphics
+#                    drivers the runner image does not guarantee
+#
+# See docs/TEST_HARNESS.md.
+
+on:
+  pull_request:
+    branches: [ master, main ]
+  push:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  game-test:
+    name: In-game assertions
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept the Minecraft EULA
+        run: mkdir -p run/server && echo "eula=true" > run/server/eula.txt
+
+      - name: Make the Gradle wrapper executable
+        # gradlew is committed as mode 100644 on this repo (a Windows checkout set it), so a Linux
+        # runner gets "Permission denied" instead of running the wrapper. The index mode is fixed on
+        # this branch as well; this step keeps the jobs working even if the bit is lost again.
+        run: chmod +x ./gradlew
+
+      - name: Run the game tests
+        run: ./gradlew gameTestServer --stacktrace
+
+      - name: Check the marker
+        # CC_GAMETEST_OK is printed only after every assertion passed and the game shut down cleanly, so a
+        # crash mid-run fails here instead of silently passing. Grep every log: FML also writes
+        # fml-junk-earlystartup.log, which sorts before latest.log.
+        run: |
+          ls -l run/server/logs/ || true
+          test -n "$(ls run/server/logs/*.log 2>/dev/null)" || { echo "no server log was written"; exit 1; }
+          grep -hE "\[CC-GAMETEST\] [0-9]+/[0-9]+ checks passed" run/server/logs/*.log || true
+          grep -hq "CC_GAMETEST_OK" run/server/logs/*.log
+          ! grep -hq "CC_GAMETEST_FAILED" run/server/logs/*.log
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: game-test-log
+          path: run/server/logs/
+          if-no-files-found: warn
+
+  server-smoke:
+    name: Dedicated server boot
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept the Minecraft EULA
+        run: mkdir -p run/server && echo "eula=true" > run/server/eula.txt
+
+      - name: Make the Gradle wrapper executable
+        # gradlew is committed as mode 100644 on this repo (a Windows checkout set it), so a Linux
+        # runner gets "Permission denied" instead of running the wrapper. The index mode is fixed on
+        # this branch as well; this step keeps the jobs working even if the bit is lost again.
+        run: chmod +x ./gradlew
+
+      - name: Boot the server
+        run: ./gradlew runServer25 -PsmokeTest --stacktrace
+
+      - name: Check the marker
+        run: |
+          ls -l run/server/logs/ || true
+          test -n "$(ls run/server/logs/*.log 2>/dev/null)" || { echo "no server log was written"; exit 1; }
+          grep -h "CC_SMOKE_TEST_OK" run/server/logs/*.log
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-smoke-log
+          path: run/server/logs/
+          if-no-files-found: warn
+
+  client-smoke:
+    name: Client boot (Xvfb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Xvfb and Mesa
+        # libgl1-mesa-glx is a transitional package and is gone from Ubuntu 24.04 (the runner image),
+        # where apt fails with "has no installation candidate" and the step never runs the client.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1 libglx-mesa0 libgl1-mesa-dri libglu1-mesa
+
+      - name: Make the Gradle wrapper executable
+        # gradlew is committed as mode 100644 on this repo (a Windows checkout set it), so a Linux
+        # runner gets "Permission denied" instead of running the wrapper. The index mode is fixed on
+        # this branch as well; this step keeps the jobs working even if the bit is lost again.
+        run: chmod +x ./gradlew
+
+      - name: Boot the client
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: xvfb-run -a ./gradlew runClient25 -PsmokeTest --stacktrace
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-smoke-log
+          path: run/client/logs/
+          if-no-files-found: warn

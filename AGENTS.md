@@ -151,9 +151,20 @@ Register in `Computer.java` alongside existing APIs.
   `runClient25`.
 - Format: `./gradlew spotlessApply`
 - Checkstyle: `./gradlew checkstyleMain`
+- Coverage: `./gradlew jacocoTestReport` (HTML in `build/reports/jacoco/test/html`);
+  `./gradlew jacocoTestCoverageVerification` enforces the floor and `check` runs it. Two guards keep
+  the number honest: `verifyTestSuiteExecuted` (the suite ran at all) and `verifyCoverageReported`
+  (the report matched the classes the tests loaded — a class-id mismatch otherwise reports zero and
+  still passes).
+- In-game tests: `./gradlew gameTestServer` boots a dedicated server with the non-shipped
+  `src/gameTest` mod, runs its assertions, prints `CC_GAMETEST_OK` and exits with the result.
+- Smoke boot: `./gradlew runServer25 -PsmokeTest` (client: `runClient25 -PsmokeTest`) exits with
+  `CC_SMOKE_TEST_OK` once a world has loaded.
 
-Tests use JUnit 5 (`useJUnitPlatform()`).
-See `TWEAKEDCC_COVERAGE.md` for test coverage and `COBALT_UPGRADE_PLAN.md` for Lua runtime migration details.
+Tests use JUnit 5 (`useJUnitPlatform()`) with Mockito, and run against the JVM Downgrader output,
+not `build/classes/java/main`. The four layers, what each may claim, how to add a check and the
+recorded coverage baseline are in [docs/TEST_HARNESS.md](docs/TEST_HARNESS.md).
+See `TWEAKEDCC_COVERAGE.md` for feature coverage and `COBALT_UPGRADE_PLAN.md` for Lua runtime migration details.
 
 ---
 
