@@ -1,4 +1,4 @@
-package dan200.computercraft.shared.peripheral.generic;
+package dan200.computercraft.api.peripheral.generic;
 
 import java.util.List;
 
@@ -34,11 +34,33 @@ import dan200.computercraft.api.peripheral.IPeripheralTargeted;
 public class GenericCombinedPeripheral implements IMultiTypePeripheral, IPeripheralTargeted {
 
     /**
-     * Creates a {@link GenericCombinedPeripheral} that also implements {@link IFluidHandlerPeripheral}
-     * when a fluid module is present, or a plain one otherwise. This ensures the {@code instanceof}
-     * check in {@code pushFluid}/{@code pullFluid} only passes when fluid transfer is actually supported.
+     * Merges an ordered list of peripherals into one.
+     *
+     * <p>
+     * This is the supported way for an add-on to extend a peripheral it does not own — the usual pattern is
+     * {@code create(Arrays.asList(base, myModule), target)}, where {@code base} came from
+     * {@link dan200.computercraft.api.ComputerCraftAPI#getPeripheralAt}. It keeps the three things a hand-written
+     * wrapper gets wrong: {@link #getTarget()} is forwarded (item and fluid transfer between peripherals resolve
+     * their peer through it), {@link #getTypes()} carries every module's type so {@code peripheral.find} still
+     * matches, and {@link #equals} is based on the target so a peripheral rebuilt on every lookup does not cause
+     * attach/detach churn.
+     * </p>
+     *
+     * <p>
+     * The result also implements {@link IFluidHandlerPeripheral} when a fluid module is present, so the
+     * {@code instanceof} check in {@code pushFluid}/{@code pullFluid} only passes when fluid transfer is actually
+     * supported.
+     * </p>
+     *
+     * @param modules ordered modules, most specific first; must not be empty
+     * @param target  the object returned by {@link #getTarget()}, typically the tile entity
+     * @return the merged peripheral
+     * @throws IllegalArgumentException when two modules expose a method with the same name, because the loser would
+     *                                  be silently unreachable
      */
     public static GenericCombinedPeripheral create(List<IPeripheral> modules, Object target) {
+        checkNoDuplicateMethods(modules);
+
         boolean hasFluid = false;
         for (IPeripheral module : modules) {
             if (module instanceof IFluidHandlerPeripheral) {
@@ -47,6 +69,36 @@ public class GenericCombinedPeripheral implements IMultiTypePeripheral, IPeriphe
             }
         }
         return hasFluid ? new WithFluid(modules, target) : new GenericCombinedPeripheral(modules, target);
+    }
+
+    /**
+     * A duplicate method name would make one module's method unreachable — {@code PeripheralWrapper} maps a name to
+     * the last index that declares it — so refuse the merge instead of losing a method without a trace.
+     */
+    private static void checkNoDuplicateMethods(List<IPeripheral> modules) {
+        java.util.Map<String, IPeripheral> seen = new java.util.HashMap<>();
+        java.util.List<String> duplicates = new java.util.ArrayList<>();
+        for (IPeripheral module : modules) {
+            String[] names = module.getMethodNames();
+            if (names == null) {
+                continue;
+            }
+            for (String name : names) {
+                if (name == null) {
+                    continue;
+                }
+                IPeripheral previous = seen.put(name, module);
+                if (previous != null && previous != module && !duplicates.contains(name)) {
+                    duplicates.add(name);
+                }
+            }
+        }
+        if (!duplicates.isEmpty()) {
+            java.util.Collections.sort(duplicates);
+            throw new IllegalArgumentException(
+                "Cannot merge peripherals with duplicate method names " + duplicates
+                    + "; rename one of them, or drop the module that does not own the name");
+        }
     }
 
     protected final List<IPeripheral> m_modules;
@@ -144,12 +196,26 @@ public class GenericCombinedPeripheral implements IMultiTypePeripheral, IPeriphe
         }
     }
 
+    /**
+     * Identity is the target, the module shape and the visible method set.
+     *
+     * <p>
+     * The method set is part of it on purpose. {@code Computer.setPeripheral} keeps the <em>existing</em> peripheral
+     * while {@code equals} holds, and {@code PeripheralWrapper} caches the type and method names at attach, so a merge
+     * whose modules changed (a config toggle, a capability appearing) but whose target did not would never be
+     * re-attached and the new methods would be invisible. Comparing the class too keeps the fluid variant distinct, as
+     * that changes whether {@code pushFluid} can see a handler.
+     * </p>
+     */
     @Override
     public boolean equals(IPeripheral other) {
-        if (other instanceof GenericCombinedPeripheral) {
-            return m_target == ((GenericCombinedPeripheral) other).m_target;
+        if (!(other instanceof GenericCombinedPeripheral)) {
+            return false;
         }
-        return false;
+        GenericCombinedPeripheral that = (GenericCombinedPeripheral) other;
+        return that.getClass() == this.getClass() && that.m_target == this.m_target
+            && java.util.Arrays.equals(that.m_methodNames, this.m_methodNames)
+            && java.util.Arrays.equals(that.m_types, this.m_types);
     }
 
     /**

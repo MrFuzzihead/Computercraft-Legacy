@@ -1,20 +1,19 @@
 package dan200.computercraft.shared.peripheral.generic.energy.rf;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-import java.lang.reflect.Field;
-import java.util.List;
 
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
 import org.junit.jupiter.api.Test;
 
-import dan200.computercraft.shared.peripheral.common.DefaultPeripheralProvider;
+import dan200.computercraft.ComputerCraft;
+import dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory;
+import dan200.computercraft.shared.peripheral.generic.GenericPeripheralProvider;
 
 /**
  * Regression tests for optional CoFH RF class loading.
@@ -36,6 +35,13 @@ import dan200.computercraft.shared.peripheral.common.DefaultPeripheralProvider;
  * </p>
  *
  * <p>
+ * Registration goes into the mod-wide factory list ({@link ComputerCraft#getEnergyAdapterFactories()})
+ * rather than a provider instance, so these assertions look for a factory of this package by name
+ * instead of asserting the list is empty — other tests in the same JVM may legitimately have
+ * registered one.
+ * </p>
+ *
+ * <p>
  * <b>Not covered here: the modid string itself.</b> Because the probe throws before the modid is
  * ever compared in a bare JVM, no unit test here can distinguish a correct modid from a wrong one,
  * and substituting a wrong one leaves every test in this class green. The value was taken from
@@ -50,9 +56,9 @@ class RFIntegrationTest {
     void missingRFAccessDoesNotCrashGenericPeripheralLookup() {
         assumeFalse(cofhApiIsPresent(), "CoFH API is present in this test runtime");
 
-        DefaultPeripheralProvider provider = new DefaultPeripheralProvider();
-        RFIntegration.register(provider);
+        RFIntegration.register();
 
+        GenericPeripheralProvider provider = new GenericPeripheralProvider();
         World world = mock(World.class);
         TileEntity tile = mock(TileEntity.class);
         when(world.getTileEntity(0, 0, 0)).thenReturn(tile);
@@ -64,12 +70,13 @@ class RFIntegrationTest {
     void noRFEnergyFactoryIsRegisteredWhenCofhIsAbsent() {
         assumeFalse(cofhApiIsPresent(), "CoFH API is present in this test runtime");
 
-        DefaultPeripheralProvider provider = new DefaultPeripheralProvider();
-        RFIntegration.register(provider);
+        RFIntegration.register();
 
         // Registering the factory is what would pull the cofh classes into the picture, so with
-        // CoFH absent the list must stay empty.
-        assertTrue(energyFactories(provider).isEmpty(), "no RF adapter factory should be registered without CoFH");
+        // CoFH absent none of them may be an RF adapter.
+        assertFalse(
+            anyRFFactory(),
+            "no RF adapter factory should be registered without CoFH, but the list is " + factories());
     }
 
     @Test
@@ -77,24 +84,32 @@ class RFIntegrationTest {
         // Documented contract: the probe is allowed to blow up (no FML Loader outside a game) and
         // must degrade to "not available" rather than propagating. This is what keeps the
         // unit tests above meaningful in a JVM with no FML bootstrap at all.
-        assertTrue(energyFactories(registerWithoutFml()).isEmpty(), "a failing probe must not register the factory");
+        RFIntegration.register();
+
+        assertFalse(anyRFFactory(), "a failing probe must not register the factory");
     }
 
-    private static DefaultPeripheralProvider registerWithoutFml() {
-        DefaultPeripheralProvider provider = new DefaultPeripheralProvider();
-        RFIntegration.register(provider);
-        return provider;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<?> energyFactories(DefaultPeripheralProvider provider) {
-        try {
-            Field field = DefaultPeripheralProvider.class.getDeclaredField("m_energyFactories");
-            field.setAccessible(true);
-            return (List<Object>) field.get(provider);
-        } catch (ReflectiveOperationException e) {
-            throw new RuntimeException("Failed to read m_energyFactories", e);
+    private static boolean anyRFFactory() {
+        for (IEnergyAdapterFactory factory : ComputerCraft.getEnergyAdapterFactories()) {
+            if (factory != null && factory.getClass()
+                .getName()
+                .startsWith("dan200.computercraft.shared.peripheral.generic.energy.rf.")) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    private static String factories() {
+        StringBuilder builder = new StringBuilder();
+        for (IEnergyAdapterFactory factory : ComputerCraft.getEnergyAdapterFactories()) {
+            builder.append(
+                factory == null ? "null"
+                    : factory.getClass()
+                        .getName())
+                .append(' ');
+        }
+        return builder.toString();
     }
 
     private static boolean cofhApiIsPresent() {

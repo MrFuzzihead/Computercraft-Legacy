@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import dan200.computercraft.api.peripheral.generic.IEnergyStorageAdapter;
+
 /**
  * Unit tests for {@link EnergyStoragePeripheral} using anonymous {@link IEnergyStorageAdapter}
  * stubs — no Minecraft world or CoFH classes required.

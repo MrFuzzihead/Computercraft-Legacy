@@ -7,7 +7,10 @@ import net.minecraft.world.World;
 import dan200.computercraft.api.filesystem.IMount;
 import dan200.computercraft.api.filesystem.IWritableMount;
 import dan200.computercraft.api.media.IMediaProvider;
+import dan200.computercraft.api.peripheral.IPeripheral;
+import dan200.computercraft.api.peripheral.IPeripheralDecorator;
 import dan200.computercraft.api.peripheral.IPeripheralProvider;
+import dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory;
 import dan200.computercraft.api.permissions.ITurtlePermissionProvider;
 import dan200.computercraft.api.pocket.IPocketUpgrade;
 import dan200.computercraft.api.redstone.IBundledRedstoneProvider;
@@ -30,6 +33,9 @@ public final class ComputerCraftAPI {
     private static Method computerCraft_registerPermissionProvider = null;
     private static Method computerCraft_registerRefuelHandler = null;
     private static Method computerCraft_registerPocketUpgrade = null;
+    private static Method computerCraft_registerEnergyAdapterFactory = null;
+    private static Method computerCraft_getPeripheralAt = null;
+    private static Method computerCraft_registerPeripheralDecorator = null;
 
     public static boolean isInstalled() {
         findCC();
@@ -183,6 +189,91 @@ public final class ComputerCraftAPI {
         }
     }
 
+    /**
+     * Registers a factory that adapts tiles into an {@code energy_storage} peripheral.
+     *
+     * <p>
+     * ComputerCraft owns the {@code energy_storage} type, so an add-on that adds an energy system it does not know
+     * about (EU, MJ, ...) does not have to shadow the type or replace the peripheral: it registers a factory and the
+     * generic provider merges the result like it merges CoFH RF. Factories are asked in registration order and the
+     * first one that recognises a tile wins, so register the more specific one first.
+     * </p>
+     *
+     * <p>
+     * The factory is also safe to register from {@code preInit}: the registry is mod-wide rather than owned by the
+     * provider, so registration order relative to ComputerCraft's own init does not matter.
+     * </p>
+     *
+     * @param factory the factory to add; ignored when null
+     * @see IEnergyAdapterFactory
+     * @see dan200.computercraft.api.peripheral.generic.IEnergyStorageAdapter
+     */
+    public static void registerEnergyAdapterFactory(IEnergyAdapterFactory factory) {
+        if (factory != null) {
+            findCC();
+            if (computerCraft_registerEnergyAdapterFactory != null) {
+                try {
+                    computerCraft_registerEnergyAdapterFactory.invoke(null, factory);
+                } catch (Exception var2) {}
+            }
+        }
+    }
+
+    /**
+     * Resolves the peripheral ComputerCraft would attach at a position, without a computer.
+     *
+     * <p>
+     * This is the provider chain an add-on needs when it builds a composite or a proxy block: it answers "what would
+     * {@code peripheral.wrap} give me here", including whatever an earlier provider claimed. Not part of CC:
+     * Tweaked's API; there the equivalent ({@code impl.Peripherals#getPeripheral}) is internal.
+     * </p>
+     *
+     * @param world the world
+     * @param x     block x
+     * @param y     block y
+     * @param z     block z
+     * @param side  the face of the block the peripheral is attached from
+     * @return the peripheral, or null when nothing claims that position
+     */
+    public static IPeripheral getPeripheralAt(World world, int x, int y, int z, int side) {
+        findCC();
+        if (computerCraft_getPeripheralAt != null) {
+            try {
+                return (IPeripheral) computerCraft_getPeripheralAt.invoke(null, world, x, y, z, side);
+            } catch (Exception var6) {}
+        }
+        return null;
+    }
+
+    /**
+     * Registers a decorator, which may wrap a peripheral ComputerCraft has already resolved.
+     *
+     * <p>
+     * A provider answers for a block and the first non-null result wins, so nothing can add a method to an existing
+     * peripheral through that route. A decorator runs afterwards and may return a replacement — the one-line body is
+     * {@code GenericCombinedPeripheral.create(Arrays.asList(base, myModule), tile)}, which keeps the target, the type
+     * list and {@code equals} correct.
+     * </p>
+     *
+     * <p>
+     * Safe to call from {@code preInit}: the chain is stored mod-wide, not owned by a provider, and it is consulted
+     * after the whole provider chain regardless of registration time.
+     * </p>
+     *
+     * @param decorator the decorator to add; ignored when null
+     * @see IPeripheralDecorator
+     */
+    public static void registerPeripheralDecorator(IPeripheralDecorator decorator) {
+        if (decorator != null) {
+            findCC();
+            if (computerCraft_registerPeripheralDecorator != null) {
+                try {
+                    computerCraft_registerPeripheralDecorator.invoke(null, decorator);
+                } catch (Exception var2) {}
+            }
+        }
+    }
+
     private static void findCC() {
         if (!ccSearched) {
             try {
@@ -221,6 +312,15 @@ public final class ComputerCraftAPI {
                 computerCraft_registerPocketUpgrade = findCCMethod(
                     "registerPocketUpgrade",
                     new Class[] { IPocketUpgrade.class });
+                computerCraft_registerEnergyAdapterFactory = findCCMethod(
+                    "registerEnergyAdapterFactory",
+                    new Class[] { IEnergyAdapterFactory.class });
+                computerCraft_getPeripheralAt = findCCMethod(
+                    "getPeripheralAt",
+                    new Class[] { World.class, int.class, int.class, int.class, int.class });
+                computerCraft_registerPeripheralDecorator = findCCMethod(
+                    "registerPeripheralDecorator",
+                    new Class[] { IPeripheralDecorator.class });
             } catch (Exception var4) {
                 // Do not reference ComputerCraft.logger here: this lookup also runs when the mod is absent.
                 org.apache.logging.log4j.LogManager.getLogger("ComputerCraftAPI")

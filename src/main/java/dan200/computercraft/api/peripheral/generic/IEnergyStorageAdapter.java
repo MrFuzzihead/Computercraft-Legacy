@@ -1,4 +1,4 @@
-package dan200.computercraft.shared.peripheral.generic;
+package dan200.computercraft.api.peripheral.generic;
 
 /**
  * Abstraction over an energy storage block, decoupled from any specific energy API.

@@ -114,6 +114,16 @@ dan200.computercraft
 - Do not create/edit `dan200.computercraft.Tags` (auto-generated).
 - For Lua-exposed color methods, always register both American (`Color`) and British (`Colour`) variants; American first in `getMethodNames()`.
 - When adding `case:` blocks to a `switch` with bare variable declarations, use unique names or wrap in `{}`.
+- Peripheral resolution: `ComputerCraft.getPeripheralAt` asks every registered provider, then the generic
+  capability provider (`GenericPeripheralProvider`), then the decorator chain. The second pass is deliberate —
+  it is CC: Tweaked's order and it is what lets an add-on see a machine tile before it becomes `inventory`
+  (`peripheral.genericProviderLast=false` restores the pre-3.4 behaviour). A provider or decorator that throws is
+  logged once and skipped.
+- Add-on-facing peripheral surface lives in `dan200.computercraft.api.peripheral`: `IPeripheralDecorator` +
+  `registerPeripheralDecorator` (wrap a resolved peripheral), `generic.GenericCombinedPeripheral.create` (merge
+  modules; keeps `getTarget()`, types and `equals` correct), `registerEnergyAdapterFactory`, `getPeripheralAt`,
+  `AttachedComputerSet`, `PeripheralTypes`. Do not hand-write a wrapper around a peripheral: it will drop
+  `IPeripheralTargeted`, and `pushItems`/`pushFluid` resolve their peer through it.
 - `Terminal` palette: 16×{r,g,b} in blit order; persisted as packed `int[16]` NBT key `term_palette`.
 - When adding new term-surface methods to `TermAPI`, add a corresponding delegation in `rom/apis/window`.
 - `core` must not import from `shared` (except for existing `Terminal.java` violation).

@@ -190,6 +190,69 @@ class AddonApiSurfaceTest {
         assertPublicReturning(PocketUpgrades.class, "isUpgrade", boolean.class, int.class);
     }
 
+    // =========================================================================
+    // The peripheral extension surface: resolve, merge, adapt energy
+    // =========================================================================
+
+    @Test
+    void aPeripheralCanBeResolvedWithoutAComputer() {
+        assertPublicReturning(
+            ComputerCraftAPI.class,
+            "getPeripheralAt",
+            IPeripheral.class,
+            World.class,
+            int.class,
+            int.class,
+            int.class,
+            int.class);
+    }
+
+    @Test
+    void energyAdaptersCanBeRegistered() {
+        assertPublicReturning(
+            ComputerCraftAPI.class,
+            "registerEnergyAdapterFactory",
+            void.class,
+            dan200.computercraft.api.peripheral.generic.IEnergyAdapterFactory.class);
+    }
+
+    @Test
+    void thePeripheralMergePrimitiveIsAvailableToAddons() {
+        // The merged peripheral is how an add-on adds a method to a peripheral it does not own: it merges the base
+        // it resolved with its own module and gets getTarget/types/equals/attach-detach handling for free.
+        Method create = assertPublicReturning(
+            dan200.computercraft.api.peripheral.generic.GenericCombinedPeripheral.class,
+            "create",
+            dan200.computercraft.api.peripheral.generic.GenericCombinedPeripheral.class,
+            java.util.List.class,
+            Object.class);
+        assertTrue(Modifier.isStatic(create.getModifiers()), "create must be static");
+    }
+
+    @Test
+    void peripheralsCanBeDecorated() {
+        assertPublicReturning(
+            ComputerCraftAPI.class,
+            "registerPeripheralDecorator",
+            void.class,
+            dan200.computercraft.api.peripheral.IPeripheralDecorator.class);
+        assertInterfaceMethod(
+            dan200.computercraft.api.peripheral.IPeripheralDecorator.class,
+            "decorate",
+            IPeripheral.class,
+            World.class,
+            int.class,
+            int.class,
+            int.class,
+            int.class,
+            IPeripheral.class);
+        // Defaulted so a decorator with no ordering requirement can be a lambda.
+        assertDefaultInterfaceMethod(
+            dan200.computercraft.api.peripheral.IPeripheralDecorator.class,
+            "getPriority",
+            int.class);
+    }
+
     private static void assertInterfaceMethod(Class<?> owner, String name, Class<?> returnType, Class<?>... params) {
         Method method;
         try {
