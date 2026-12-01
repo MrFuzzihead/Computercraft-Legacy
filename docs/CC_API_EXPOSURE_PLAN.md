@@ -342,6 +342,38 @@ Remove `TileCable_Mixin` alone and plain CC cables stop connecting to each other
 
 ---
 
+### 4.4 The peripheral extension surface — landed
+
+A later seam set, driven by the FuzziPeripherals plan rather than the mixin-removal
+inventory. It answers a different question: a provider can only *answer* for a block, and the
+first non-null result wins, so before this there was no way for an add-on to add a method to a
+peripheral ComputerCraft had already resolved — its generic `inventory`/`fluid_storage`/
+`energy_storage`, its own blocks, or another mod's result.
+
+| Piece | Kind | "Unregistered ⇒ today" |
+|---|---|---|
+| `GenericPeripheralProvider` consulted in a second pass in `getPeripheralAt` | **M4 seam** (new call site) | Yes: `peripheral.genericProviderLast=false` restores the pre-3.4 ordering; both paths tested (`ProviderResolutionTest`, plus a game test on a hopper) |
+| `IPeripheralDecorator` + `ComputerCraftAPI.registerPeripheralDecorator` | **M4 seam** (new call site) | Yes: the chain is empty by default, so nothing runs and nothing changes |
+| `GenericCombinedPeripheral` (+ `IFluidHandlerPeripheral`, `IEnergyAdapterFactory`, `IEnergyStorageAdapter`) into `api.peripheral.generic` | **M3** (visibility/package), no new call site | Yes, trivially: a type move plus `create()` validation |
+| `ComputerCraftAPI.registerEnergyAdapterFactory`, `getPeripheralAt` | **M3** (reflective hooks over existing state) | Yes: both are `findCCMethod` lookups like the rest of `ComputerCraftAPI` |
+| `AttachedComputerSet`, `NotAttachedException`, `IPeripheral.getAdditionalTypes()`, `PeripheralTypes` | **M3** / upstream ports | Yes: defaults are empty/absent |
+| Provider exceptions logged once instead of `catch (Exception) {}` | behaviour fix | n/a (parity: upstream logs) |
+
+Two additions to the rules above, learned from the seams that did not work:
+
+- **The decorator must not own a wrapper protocol.** CC publishes the merge primitive
+  (`GenericCombinedPeripheral.create`) and the decorator returns its result. A protocol that
+  required every decorator to forward `IPeripheralTargeted.getTarget()` by hand would have broken
+  item and fluid transfer silently, because `pushItems`/`pushFluid` resolve their peer through it.
+- **`equals` has to move with the method set.** `Computer.setPeripheral` keeps the existing object
+  while `equals` holds and `PeripheralWrapper` caches the method names at attach, so a merge whose
+  modules changed behind a stable target would never be re-attached. The merge primitive now
+  compares class, target, method names and types.
+
+Not published, deliberately: `IPeripheralTile` (an add-on provider now runs before the generic
+layer, so it can claim its own tile and merge modules with `create`) and the inventory/fluid/energy
+helper methods (`find`/`count`/`sort`/`getTank`/…), which CC: Tweaked does not have either.
+
 ## 5. Deferred: the addon backlog
 
 Recorded so each addon's work is known, not scheduled. All of it happens in

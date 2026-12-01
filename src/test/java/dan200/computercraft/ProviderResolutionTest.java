@@ -65,6 +65,16 @@ class ProviderResolutionTest {
     }
 
     @Test
+    void theGenericProviderRunsLastByDefault() {
+        // The shipped default, and a deliberate behavioural change: an add-on provider now wins over the generic
+        // capabilities. Pinned so flipping it has to be a conscious edit rather than a side effect of a refactor.
+        // Every other test in this class sets the field explicitly; the snapshot in @BeforeEach restores it.
+        assertTrue(
+            ComputerCraft.peripheralGenericProviderLast,
+            "the generic capability provider must run last unless peripheral.genericProviderLast is disabled");
+    }
+
+    @Test
     void anOrdinaryProviderRegisteredLaterStillBeatsTheGenericOne() {
         ComputerCraft.peripheralGenericProviderLast = true;
 

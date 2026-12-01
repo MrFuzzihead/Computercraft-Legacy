@@ -683,6 +683,19 @@ public abstract class ComputerCraftProxyCommon implements IComputerCraftProxy {
         ComputerCraftAPI.registerPeripheralProvider(new DefaultPeripheralProvider());
         ComputerCraft.registerGenericPeripheralProvider(new GenericPeripheralProvider());
 
+        // One line, because the single most confusing peripheral question is "why did this block stop being an
+        // inventory", and the answer is this setting.
+        if (ComputerCraft.peripheralGenericProviderLast) {
+            ComputerCraft.logger.info(
+                "[ComputerCraft] Peripheral resolution: registered providers run before the generic "
+                    + "inventory/fluid_storage/energy_storage provider (peripheral.genericProviderLast=true).");
+        } else {
+            ComputerCraft.logger.info(
+                "[ComputerCraft] Peripheral resolution: the generic capability provider is registered inline, so a "
+                    + "provider registered after ComputerCraft never sees an inventory tile "
+                    + "(peripheral.genericProviderLast=false).");
+        }
+
         ComputerCraftAPI.registerBundledRedstoneProvider(new DefaultBundledRedstoneProvider());
         ComputerCraftAPI.registerMediaProvider(new DefaultMediaProvider());
     }
