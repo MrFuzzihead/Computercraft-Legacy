@@ -13,6 +13,21 @@ import dan200.computercraft.api.peripheral.IComputerAccess;
  * The implementation of this is a bit odd. It involves a linked list rather than
  * a normal ArrayList as we need to remove any item, whilst still allowing new tasks
  * to be added.
+ *
+ * <p>
+ * {@link #update()} is pumped once per server tick from
+ * {@code ComputerCraftProxyCommon} alongside {@code MainThread.executePendingTasks()}. Without that pump
+ * nothing ever completes: {@link #addTask} enqueues, but only {@code update()} advances a delay and fires the
+ * completion event, so every {@code ILuaEnvironment.issueTask}/{@code executeTask} wait hung forever. This was
+ * recorded as an open follow-up in {@code docs/CODEBASE_ANALYSIS.md} (Q8) until the pump was restored.
+ * </p>
+ *
+ * <p>
+ * The list is touched from two threads: producers on Computer Worker threads ({@code addTask}/{@code cancel}) and
+ * the server thread ({@link #update()}). All structural mutation is therefore done under {@link #lock}, and the task
+ * body itself is executed outside it, because a task can queue an event onto a computer and must not hold the queue
+ * lock while doing so.
+ * </p>
  */
 public class DelayedTasks {
 
@@ -37,8 +52,13 @@ public class DelayedTasks {
     private static boolean addTask(LuaTask task) {
         synchronized (lock) {
             if (taskCount < MAX_TASKS_TOTAL) {
-                if (last != null) last.next = task;
-                if (first == null) first = task;
+                task.prev = last;
+                if (last != null) {
+                    last.next = task;
+                }
+                if (first == null) {
+                    first = task;
+                }
                 last = task;
                 taskCount++;
                 return true;
@@ -57,57 +77,106 @@ public class DelayedTasks {
     }
 
     public static void update() {
-        LuaTask previous = null;
-        LuaTask task = first;
         int i = 0;
+        LuaTask task;
+        synchronized (lock) {
+            task = first;
+        }
 
         while (task != null && i < MAX_TASKS_TICK) {
-            if (task.update()) {
-                synchronized (lock) {
-                    taskCount--;
-                    if (previous == null) {
-                        first = task.next;
-                    } else {
-                        previous.next = task.next;
-                    }
-                    if (task == last) last = previous;
-                }
-            } else {
-                previous = task;
-            }
-
+            // Read the successor before running the task: completing it unlinks it, and a concurrent cancel may unlink
+            // it (or its successor) from under us. The node itself stays valid, so the pointer is safe to follow.
+            LuaTask next;
+            boolean cancelled;
             synchronized (lock) {
-                task = task.next;
+                next = task.next;
+                cancelled = !task.linked;
             }
 
+            if (cancelled) {
+                task = next;
+                i++;
+                continue;
+            }
+
+            // The task body is foreign code (an add-on's ILuaTask) and it queues its event onto a computer. Nothing
+            // it does may escape into the server tick: an ILuaTask that throws, or a computer that detached while the
+            // task was queued (IComputerAccess.queueEvent then throws NotAttachedException), must drop this task and
+            // leave the rest of the queue running.
+            boolean done;
+            try {
+                done = task.update();
+            } catch (Throwable t) {
+                ComputerCraft.logger.error("ComputerCraft: error running delayed task " + task.id, t);
+                done = true;
+            }
+
+            if (done) {
+                synchronized (lock) {
+                    unlink(task);
+                }
+            }
+
+            task = next;
             i++;
         }
     }
 
+    /**
+     * Removes a task from the list, keeping {@link #first}, {@link #last} and {@link #taskCount} consistent. Called
+     * with {@link #lock} held.
+     *
+     * <p>
+     * O(1) because the list is doubly linked. A single scan to find the predecessor would be O(n) per completion, and
+     * with up to {@value #MAX_TASKS_TICK} completions per tick against a queue of up to {@value #MAX_TASKS_TOTAL}
+     * entries that is tens of millions of pointer steps on the server thread.
+     * </p>
+     *
+     * <p>
+     * Idempotent, so the completer and {@link #cancel(long)} cannot double-count a task that finishes while it is
+     * being cancelled.
+     * </p>
+     */
+    private static void unlink(LuaTask task) {
+        if (!task.linked) {
+            return;
+        }
+
+        if (task.prev == null) {
+            first = task.next;
+        } else {
+            task.prev.next = task.next;
+        }
+
+        if (task.next == null) {
+            last = task.prev;
+        } else {
+            task.next.prev = task.prev;
+        }
+
+        task.prev = null;
+        task.next = null;
+        task.linked = false;
+        taskCount--;
+    }
+
     public static void reset() {
-        first = null;
-        last = null;
-        taskCount = 0;
-        lastTask = 0;
+        synchronized (lock) {
+            first = null;
+            last = null;
+            taskCount = 0;
+            lastTask = 0;
+        }
     }
 
     public static void cancel(long id) {
         synchronized (lock) {
-            LuaTask previous = null;
             LuaTask task = first;
             while (task != null) {
                 if (task.id == id) {
-                    if (previous == null) {
-                        first = task.next;
-                    } else {
-                        previous.next = task.next;
-                    }
-                    if (task == last) last = previous;
-                    taskCount--;
+                    unlink(task);
                     return;
                 }
-
-                previous = task;
                 task = task.next;
             }
         }
@@ -115,7 +184,11 @@ public class DelayedTasks {
 
     private static final class LuaTask {
 
-        public LuaTask next;
+        LuaTask next;
+        LuaTask prev;
+
+        /** Whether this task is still in the list, so completion and cancellation cannot both unlink it. */
+        boolean linked = true;
 
         private int remaining;
 
@@ -148,7 +221,9 @@ public class DelayedTasks {
         }
 
         private void yieldFailure(String message) {
-            access.queueEvent("task_complete", new Object[] { id, false, message });
+            // Was "task_complete" while every success path (and LuaEnvironment's wait) uses ILuaEnvironment.EVENT_NAME.
+            // A task that failed therefore woke nobody: the waiting coroutine stayed parked on cctweaks_task.
+            access.queueEvent(ILuaEnvironment.EVENT_NAME, new Object[] { id, false, message });
         }
 
         public boolean update() {

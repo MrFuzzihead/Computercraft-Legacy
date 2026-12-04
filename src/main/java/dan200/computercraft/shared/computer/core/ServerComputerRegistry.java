@@ -1,18 +1,21 @@
 package dan200.computercraft.shared.computer.core;
 
-import java.util.Iterator;
-
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.world.World;
 
 public class ServerComputerRegistry extends ComputerRegistry<ServerComputer> {
 
+    /**
+     * Advances every registered computer by one server tick.
+     *
+     * <p>
+     * Iterates {@link #getComputers()}, which is a snapshot: a wired modem attach on a Computer Worker thread can
+     * register a computer in the middle of this walk, and removing a timed-out computer must not disturb it either.
+     * Expired entries are deleted through the base {@code remove} rather than an iterator over the live map.
+     * </p>
+     */
     public void update() {
-        Iterator<ServerComputer> it = this.getComputers()
-            .iterator();
-
-        while (it.hasNext()) {
-            ServerComputer computer = it.next();
+        for (ServerComputer computer : this.getComputers()) {
             // Keep the computer alive as long as its chunk is still loaded.
             // This allows computers to continue running when the player is outside
             // the 64-block TileEntity tick range but the chunk remains loaded
@@ -24,7 +27,9 @@ public class ServerComputerRegistry extends ComputerRegistry<ServerComputer> {
             if (computer.hasTimedOut()) {
                 computer.unload();
                 computer.broadcastDelete();
-                it.remove();
+                // Already unloaded and announced above, so this must not route through remove(int), which does both
+                // again and would broadcast a second delete for the same computer.
+                super.remove(computer.getInstanceID());
             } else if (computer.getPosition() != null && !chunkLoaded) {
                 // Positioned computers require a loaded world/chunk. Keep aging them
                 // so a missed chunk-unload callback cannot leave an immortal entry.

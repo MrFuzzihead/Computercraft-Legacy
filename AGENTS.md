@@ -119,6 +119,19 @@ dan200.computercraft
   it is CC: Tweaked's order and it is what lets an add-on see a machine tile before it becomes `inventory`
   (`peripheral.genericProviderLast=false` restores the pre-3.4 behaviour). A provider or decorator that throws is
   logged once and skipped.
+- Peripheral resolution is **not** always on the server thread: a wired modem resolving its own peripheral does so
+  inside `IPeripheral.attach`/`detach`, which run on a Computer Worker. Providers, decorators and everything they
+  reach must not mutate the world, load chunks, register computers, or do disk I/O. `TileCable` caches its local
+  peripheral (`refreshLocalPeripheral`, server thread) for this reason; do not put world access back in
+  `getConnectedPeripheral`/`getConnectedPeripheralName`.
+- Peripheral attach/detach is queued **on the owning computer's lane** and reconciled, never one task per change and
+  never with a `null` owner: `PeripheralAPI.onPeripheralChanged` records the desired state, queues at most one
+  `syncSides()` task keyed to `m_environment.getComputer()`, and that task detaches any replaced wrapper before
+  attaching its successor. `null` would put every computer's churn in the shared default lane, where one slow attach
+  stalls the server and 256 queued changes are dropped.
+- `DelayedTasks.update()` is pumped once per server tick by `ComputerCraftProxyCommon.tickServer()`, after
+  `MainThread.executePendingTasks()`. Nothing else may pump it — a second caller (CCTweaks 3.3.0's workaround) fires
+  every `cctweaks_task` event twice.
 - Add-on-facing peripheral surface lives in `dan200.computercraft.api.peripheral`: `IPeripheralDecorator` +
   `registerPeripheralDecorator` (wrap a resolved peripheral), `generic.GenericCombinedPeripheral.create` (merge
   modules; keeps `getTarget()`, types and `equals` correct), `registerEnergyAdapterFactory`, `getPeripheralAt`,

@@ -30,16 +30,48 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
 
     private IAPIEnvironment m_environment;
     private FileSystem m_fileSystem;
+
+    /**
+     * The peripheral each side <em>should</em> have, as last reported by
+     * {@link #onPeripheralChanged(int, IPeripheral)}. This is what {@code peripheral.isPresent}, {@code getType} and
+     * {@code getMethods} answer from, so a lookup reflects the last reported change even before the attach task has
+     * run.
+     */
     private PeripheralAPI.PeripheralWrapper[] m_peripherals;
-    private boolean m_running;
+
+    /**
+     * The wrapper actually attached to each side, or {@code null}.
+     *
+     * <p>
+     * Kept separately from {@link #m_peripherals} so reconciliation can tell "the side has a new peripheral" from
+     * "the side has a peripheral and it is attached". A replaced wrapper must be detached before its successor is
+     * attached, and a dropped or superseded sync must be able to see that it still has work to do.
+     * </p>
+     */
+    private PeripheralAPI.PeripheralWrapper[] m_attached;
+
+    /**
+     * Whether a reconciliation task is already queued for this computer.
+     *
+     * <p>
+     * One flag, not one task per side: peripheral churn can produce a dozen changes in a tick (a turtle moving, a
+     * modem network re-scanning, an add-on re-decorating a tile) and every one of them used to queue two tasks on a
+     * shared queue. Those tasks are all "make the sides match the latest state", so they collapse into one.
+     * </p>
+     */
+    private boolean m_syncQueued;
+
+    private volatile boolean m_running;
 
     public PeripheralAPI(IAPIEnvironment _environment) {
         this.m_environment = _environment;
         this.m_environment.setPeripheralChangeListener(this);
         this.m_peripherals = new PeripheralAPI.PeripheralWrapper[6];
+        this.m_attached = new PeripheralAPI.PeripheralWrapper[6];
 
         for (int i = 0; i < 6; i++) {
             this.m_peripherals[i] = null;
+            this.m_attached[i] = null;
         }
 
         this.m_running = false;
@@ -48,55 +80,110 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
     @Override
     public void onPeripheralChanged(int side, IPeripheral newPeripheral) {
         synchronized (this.m_peripherals) {
-            if (this.m_peripherals[side] != null) {
-                final PeripheralAPI.PeripheralWrapper wrapper = this.m_peripherals[side];
-                ComputerThread.queueTask(new ITask() {
-
-                    @Override
-                    public Computer getOwner() {
-                        return PeripheralAPI.this.m_environment.getComputer();
-                    }
-
-                    @Override
-                    public void execute() {
-                        synchronized (PeripheralAPI.this.m_peripherals) {
-                            if (wrapper.isAttached()) {
-                                wrapper.detach();
-                            }
-                        }
-                    }
-                }, null);
+            boolean hadPeripheral = this.m_peripherals[side] != null;
+            if (hadPeripheral) {
+                // The event is queued here, on the thread that saw the change, rather than from the task: the program
+                // must observe peripheral_detach in the same order the world changed, even if the attach work is
+                // still queued.
                 this.m_environment.queueEvent("peripheral_detach", new Object[] { Computer.s_sideNames[side] });
             }
 
-            if (newPeripheral != null) {
-                this.m_peripherals[side] = new PeripheralAPI.PeripheralWrapper(
-                    newPeripheral,
-                    Computer.s_sideNames[side]);
-            } else {
-                this.m_peripherals[side] = null;
-            }
+            this.m_peripherals[side] = newPeripheral != null
+                ? new PeripheralAPI.PeripheralWrapper(newPeripheral, Computer.s_sideNames[side])
+                : null;
 
             if (this.m_peripherals[side] != null) {
-                final PeripheralAPI.PeripheralWrapper wrapper = this.m_peripherals[side];
-                ComputerThread.queueTask(new ITask() {
-
-                    @Override
-                    public Computer getOwner() {
-                        return PeripheralAPI.this.m_environment.getComputer();
-                    }
-
-                    @Override
-                    public void execute() {
-                        synchronized (PeripheralAPI.this.m_peripherals) {
-                            if (PeripheralAPI.this.m_running && !wrapper.isAttached()) {
-                                wrapper.attach();
-                            }
-                        }
-                    }
-                }, null);
                 this.m_environment.queueEvent("peripheral", new Object[] { Computer.s_sideNames[side] });
             }
+        }
+
+        this.queueSync();
+    }
+
+    /**
+     * Queues at most one reconciliation task for this computer, keyed to this computer's own task lane.
+     *
+     * <p>
+     * The lane key is the whole point. {@code queueTask(task, null)} put every computer's peripheral churn in the
+     * shared default lane, which a single worker drains: one slow {@code attach} (a modem re-scanning its network, an
+     * add-on peripheral touching a machine) then blocked peripheral work for every computer on the server, and 256
+     * queued changes meant the rest were dropped &mdash; leaving computers that never saw a peripheral that is
+     * physically there. With the computer as the key, churn for one computer can only delay that computer, which is
+     * also the only computer the work is about.
+     * </p>
+     *
+     * <p>
+     * If the lane is full the task is dropped (and logged) by {@link ComputerThread}. The flag is cleared so the next
+     * change can try again, and {@link #startup()} reconciles unconditionally, so a dropped sync cannot strand a
+     * peripheral permanently.
+     * </p>
+     */
+    private void queueSync() {
+        final Computer owner = this.m_environment.getComputer();
+        synchronized (this.m_peripherals) {
+            if (this.m_syncQueued) {
+                return;
+            }
+            this.m_syncQueued = true;
+        }
+
+        boolean queued = ComputerThread.queueTask(new ITask() {
+
+            @Override
+            public Computer getOwner() {
+                return owner;
+            }
+
+            @Override
+            public void execute() {
+                synchronized (PeripheralAPI.this.m_peripherals) {
+                    PeripheralAPI.this.m_syncQueued = false;
+                    PeripheralAPI.this.syncSides();
+                }
+            }
+        }, owner);
+
+        if (!queued) {
+            synchronized (this.m_peripherals) {
+                this.m_syncQueued = false;
+            }
+        }
+    }
+
+    /**
+     * Brings every side to the state {@link #m_peripherals} describes: detach a replaced or removed wrapper, attach a
+     * new one when the computer is running. Called with {@code m_peripherals} held.
+     *
+     * <p>
+     * Idempotent by construction, so a coalesced task, a retry after a dropped task and the unconditional sync in
+     * {@link #startup()} can all run in any order and still converge.
+     * </p>
+     */
+    private void syncSides() {
+        for (int side = 0; side < 6; side++) {
+            PeripheralWrapper desired = this.m_peripherals[side];
+            PeripheralWrapper attached = this.m_attached[side];
+
+            if (attached != null && attached != desired) {
+                // The wrapper this side is attached to was replaced or cleared before it could be detached. The old
+                // code detached by capturing the wrapper at enqueue time, so a superseded detach could run after the
+                // replacement had already been attached and tear the wrong one down.
+                if (attached.isAttached()) {
+                    attached.detach();
+                }
+                this.m_attached[side] = null;
+                attached = null;
+            }
+
+            if (!this.m_running || desired == null) {
+                continue;
+            }
+
+            if (!desired.isAttached()) {
+                desired.attach();
+            }
+
+            this.m_attached[side] = desired;
         }
     }
 
@@ -110,13 +197,7 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
         synchronized (this.m_peripherals) {
             this.m_fileSystem = this.m_environment.getFileSystem();
             this.m_running = true;
-
-            for (int i = 0; i < 6; i++) {
-                PeripheralAPI.PeripheralWrapper wrapper = this.m_peripherals[i];
-                if (wrapper != null && !wrapper.isAttached()) {
-                    wrapper.attach();
-                }
-            }
+            this.syncSides();
         }
     }
 
@@ -129,9 +210,12 @@ public class PeripheralAPI implements ILuaAPI, IAPIEnvironment.IPeripheralChange
             this.m_running = false;
 
             for (int i = 0; i < 6; i++) {
-                PeripheralAPI.PeripheralWrapper wrapper = this.m_peripherals[i];
-                if (wrapper != null && wrapper.isAttached()) {
-                    wrapper.detach();
+                PeripheralAPI.PeripheralWrapper wrapper = this.m_attached[i];
+                if (wrapper != null) {
+                    if (wrapper.isAttached()) {
+                        wrapper.detach();
+                    }
+                    this.m_attached[i] = null;
                 }
             }
 

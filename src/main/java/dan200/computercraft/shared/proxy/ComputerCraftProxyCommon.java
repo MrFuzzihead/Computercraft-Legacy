@@ -45,6 +45,7 @@ import dan200.computercraft.api.ComputerCraftAPI;
 import dan200.computercraft.compat.customnpcs.peripheral.npcdetector.BlockNpcDetector;
 import dan200.computercraft.compat.customnpcs.peripheral.npcdetector.TileNpcDetector;
 import dan200.computercraft.core.computer.MainThread;
+import dan200.computercraft.core.lua.lib.DelayedTasks;
 import dan200.computercraft.shared.common.DefaultBundledRedstoneProvider;
 import dan200.computercraft.shared.common.TileGeneric;
 import dan200.computercraft.shared.computer.blocks.BlockCommandComputer;
@@ -114,6 +115,30 @@ import dan200.computercraft.shared.util.ImpostorRecipe;
 import dan200.computercraft.shared.util.ImpostorShapelessRecipe;
 
 public abstract class ComputerCraftProxyCommon implements IComputerCraftProxy {
+
+    /**
+     * The per-tick engine pump, split out of {@link ForgeHandlers#onServerTick} so it can be tested without a Forge
+     * event bus.
+     *
+     * <p>
+     * Three queues advance here and all three are engine state, not add-on state:
+     * </p>
+     *
+     * <ul>
+     * <li>{@link MainThread} &mdash; tasks an API queued onto the server thread.</li>
+     * <li>{@link DelayedTasks} &mdash; {@code ILuaEnvironment.issueTask}/{@code executeTask}. Only {@code update()}
+     * advances a delay and fires {@code cctweaks_task}, and nothing pumped it, so every such wait hung forever. It
+     * runs after {@code MainThread} so a task queued by a main-thread task completes on the next tick, matching the
+     * delay semantics. Add-ons must not pump this themselves: two pumps per tick fire every event twice (CCTweaks
+     * 3.3.0 shipped exactly that workaround and has to drop it).</li>
+     * <li>{@link ComputerCraft#serverComputerRegistry} &mdash; {@code keepAlive}, terminal sync and expiry.</li>
+     * </ul>
+     */
+    static void tickServer() {
+        MainThread.executePendingTasks();
+        DelayedTasks.update();
+        ComputerCraft.serverComputerRegistry.update();
+    }
 
     @Override
     public void preInit() {
@@ -800,8 +825,7 @@ public abstract class ComputerCraftProxyCommon implements IComputerCraftProxy {
         @SubscribeEvent
         public void onServerTick(ServerTickEvent event) {
             if (event.phase == Phase.START) {
-                MainThread.executePendingTasks();
-                ComputerCraft.serverComputerRegistry.update();
+                ComputerCraftProxyCommon.tickServer();
             }
         }
 

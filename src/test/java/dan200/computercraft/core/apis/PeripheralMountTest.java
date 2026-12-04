@@ -71,6 +71,12 @@ class PeripheralMountTest {
         Field peripherals = PeripheralAPI.class.getDeclaredField("m_peripherals");
         peripherals.setAccessible(true);
         ((Object[]) peripherals.get(api))[4] = access;
+        // The wrapper is installed as already attached, so it must also appear in PeripheralAPI's record of what is
+        // attached -- that record is what shutdown() detaches. This mirrors what startup() and the reconciliation task
+        // do in production; installing only the desired state would model an unattached wrapper.
+        Field attachedPeripherals = PeripheralAPI.class.getDeclaredField("m_attached");
+        attachedPeripherals.setAccessible(true);
+        ((Object[]) attachedPeripherals.get(api))[4] = access;
 
         oldLevel = logger.getLevel();
         appender = mock(Appender.class);

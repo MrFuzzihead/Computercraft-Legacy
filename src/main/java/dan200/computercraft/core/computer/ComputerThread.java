@@ -265,21 +265,35 @@ public class ComputerThread {
                 return;
             }
 
-            long timeoutMs = ComputerCraft.computerThreadTimeout;
-            if (timeoutMs <= 0) {
-                // Matches the old semantics of join(0) blocking forever.
-                continue;
+            // Nothing in the watchdog may be allowed to kill it. It is the only
+            // thing that stops a wedged computer, and it is a bare daemon thread
+            // with no uncaught-exception handler: an escape here would be logged
+            // (if at all) to stderr and would silently disable timeout
+            // enforcement for every computer until the JVM restarts. That was a
+            // real hole: a task owner that throws from abort() took it down.
+            try {
+                checkForTimeouts();
+            } catch (Throwable t) {
+                ComputerCraft.logger.error("ComputerCraft: error while enforcing computer timeouts", t);
             }
+        }
+    }
 
-            List<TaskQueue> busy;
-            synchronized (m_ready) {
-                busy = new ArrayList<>(m_busyQueues);
-            }
+    private static void checkForTimeouts() {
+        long timeoutMs = ComputerCraft.computerThreadTimeout;
+        if (timeoutMs <= 0) {
+            // Matches the old semantics of join(0) blocking forever.
+            return;
+        }
 
-            long now = System.nanoTime();
-            for (TaskQueue lane : busy) {
-                escalateIfNeeded(lane, now, timeoutMs);
-            }
+        List<TaskQueue> busy;
+        synchronized (m_ready) {
+            busy = new ArrayList<>(m_busyQueues);
+        }
+
+        long now = System.nanoTime();
+        for (TaskQueue lane : busy) {
+            escalateIfNeeded(lane, now, timeoutMs);
         }
     }
 
@@ -295,6 +309,7 @@ public class ComputerThread {
      */
     private static void escalateIfNeeded(TaskQueue lane, long now, long timeoutMs) {
         ITask task;
+        long elapsedMs = 0L;
         boolean soft = false;
         boolean hard = false;
         boolean interrupt = false;
@@ -304,7 +319,7 @@ public class ComputerThread {
             }
 
             task = lane.m_current;
-            long elapsedMs = (now - lane.m_startNanos) / 1_000_000L;
+            elapsedMs = (now - lane.m_startNanos) / 1_000_000L;
             if (elapsedMs < timeoutMs) {
                 return;
             }
@@ -331,6 +346,19 @@ public class ComputerThread {
             // computer and its Lua machine. The old dispatch thread called it
             // from its own thread as well.
             Computer owner = task.getOwner();
+            if (hard) {
+                // A hard abort is the last automatic step before the runner is
+                // interrupted, and it is indistinguishable from an ordinary
+                // shutdown in the log (CobaltMachine swallows the resulting
+                // HardAbortError as expected). Report it once, at warn, so a
+                // wedged computer is diagnosable.
+                ComputerCraft.logger.warn(
+                    "ComputerCraft: force-aborting computer {} after {}ms without yielding (timeout {}ms);"
+                        + " the Lua machine is being stopped",
+                    owner != null ? owner.getID() : -1,
+                    elapsedMs,
+                    timeoutMs);
+            }
             if (owner != null) {
                 owner.abort(hard);
             }
