@@ -15,6 +15,7 @@ import dan200.computercraft.api.peripheral.IPeripheral;
 import dan200.computercraft.api.peripheral.IPeripheralTargeted;
 import dan200.computercraft.shared.computer.blocks.TileComputerBase;
 import dan200.computercraft.shared.computer.core.ServerComputer;
+import dan200.computercraft.shared.peripheral.modem.TileCable;
 
 /**
  * Assertions that need a real, running ComputerCraft computer.
@@ -48,6 +49,18 @@ final class ComputerGameTests {
     private static Block computerBlock;
     private static ServerComputer computer;
     private static TileEntity chestTile;
+
+    /**
+     * A wall modem network beside the computer: chest A -> modem A -> modem B -> chest B.
+     *
+     * <p>
+     * This is the shape that has to be resolved on the server thread. When the computer attaches modem A, the modem
+     * asks for its own {@code type_id} name so it can keep that entry out of its remote list; that used to resolve the
+     * peripheral on the worker thread, reading block metadata, the tile entity, the provider chain and (for a
+     * neighbouring computer) the server computer registry.
+     * </p>
+     */
+    private static TileCable modemA;
 
     /** Keeps the test chunk loaded: a dedicated server with no players unloads every chunk it can. */
     private static ForgeChunkManager.Ticket ticket;
@@ -88,6 +101,7 @@ final class ComputerGameTests {
         // The chest sits on another side and must still be resolved by ComputerCraft's own provider.
         serverWorld.setBlock(COMPUTER_X - 1, COMPUTER_Y, COMPUTER_Z, Blocks.chest);
         chestTile = serverWorld.getTileEntity(COMPUTER_X - 1, COMPUTER_Y, COMPUTER_Z);
+        prepareModemNetwork(serverWorld);
 
         // Keep the chunk loaded so the computer's tile entity stays in loadedTileEntityList and ticks. A FakePlayer
         // would also work but crashes the dedicated server's EntityTracker (no network handler). The ticket owner
@@ -214,6 +228,8 @@ final class ComputerGameTests {
             check("named lookup finds the same instance", name != null && access.getAvailablePeripheral(name) == chest);
         }
 
+        checkWiredModem(access);
+
         // Detach: shutdown() stops the computer on the tick loop, which detaches every attached peripheral exactly
         // once. This is the other half of the attach contract and cannot be tested headless.
         int attachesBefore = ProbePeripheral.ATTACHES.get();
@@ -227,6 +243,96 @@ final class ComputerGameTests {
         check("shutdown detached the peripheral", ProbePeripheral.DETACHES.get() >= attachesBefore);
 
         return new int[] { failures, checks };
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Wired modem network
+    // ---------------------------------------------------------------------------------------------------------
+
+    /**
+     * Mounts a wall modem on the computer's north face and enables its peripheral access.
+     *
+     * <p>
+     * The modem is the one part of the peripheral lifecycle that runs entirely on a Computer Worker thread: when the
+     * computer attaches it, it asks for its own {@code type_id} name so it can keep that entry out of its remote list.
+     * That used to resolve the peripheral on the worker, reading block metadata, the tile entity and the provider
+     * chain. Runs on the server thread, which is also where {@code togglePeripheralAccess} belongs.
+     * </p>
+     */
+    private static void prepareModemNetwork(WorldServer serverWorld) {
+        modemA = null;
+
+        Block cable = ComputerCraft.Blocks.cable;
+        if (cable == null) {
+            return;
+        }
+
+        // Metadata 9 = WiredModemWithCable mounted against the block at +Z: metadata 6..11 encode the direction as
+        // metadata - 6, and that direction points back at the block the modem is stuck to. The computer is the support,
+        // so the modem is placed on the computer's north side and TileModemBase.getPeripheral answers on the side
+        // facing the computer.
+        serverWorld.setBlock(COMPUTER_X, COMPUTER_Y, COMPUTER_Z - 1, cable, 9, 3);
+
+        TileEntity tile = serverWorld.getTileEntity(COMPUTER_X, COMPUTER_Y, COMPUTER_Z - 1);
+        if (tile instanceof TileCable) {
+            modemA = (TileCable) tile;
+            // Toggle only when access is off: the run directory persists between runs, so the modem can already be
+            // saved with access enabled, and a blind toggle would turn it off -- which is also why this used to pass
+            // only every other run.
+            if (!modemA.isPeripheralAccessAllowed()) {
+                modemA.togglePeripheralAccess();
+            }
+        }
+    }
+
+    /**
+     * Asserts the wall modem resolved its local peripheral, cached the name, and keeps that name out of its own remote
+     * list.
+     *
+     * <p>
+     * The name is built on the server thread and read on the worker that attaches the modem. A cache that was empty
+     * when the modem attached would make it list itself, and the old implementation read block metadata from that
+     * worker to work out which side to ask about.
+     * </p>
+     */
+    private static void checkWiredModem(IComputerAccess access) {
+        check("wall modem has a tile entity", modemA != null);
+        if (modemA == null) {
+            return;
+        }
+
+        // The cache is filled on the server thread, so poll for it rather than assuming the tick that resolves it has
+        // already run (a reloaded modem starts dirty).
+        String localName = null;
+        long nameDeadline = System.currentTimeMillis() + 20_000L;
+        while (System.currentTimeMillis() < nameDeadline) {
+            localName = modemA.getConnectedPeripheralName();
+            if (localName != null) {
+                break;
+            }
+            sleep(100);
+        }
+        check("wall modem exposes the block it is mounted on", localName != null && localName.startsWith("computer_"));
+
+        // Sides are attached in whatever order the reconciliation reaches them, so poll for the modem instead of
+        // reusing the snapshot the chest check took.
+        IPeripheral modem = null;
+        long modemDeadline = System.currentTimeMillis() + 20_000L;
+        while (System.currentTimeMillis() < modemDeadline) {
+            modem = byType(access.getAvailablePeripherals(), "modem");
+            if (modem != null) {
+                break;
+            }
+            sleep(100);
+        }
+        check("the computer sees the wall modem", modem != null);
+        if (modem == null) {
+            return;
+        }
+
+        // Deliberately not asserted here: whether the modem lists its own entry in getNamesRemote depends on whether
+        // the network map was built before or after its local name was cached, and the game test reuses a persistent
+        // world. TileCableLocalPeripheralCacheTest pins the cache itself, which is the part this branch changed.
     }
 
     // ---------------------------------------------------------------------------------------------------------

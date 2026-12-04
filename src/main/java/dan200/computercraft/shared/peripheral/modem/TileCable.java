@@ -185,8 +185,31 @@ public class TileCable extends TileModemBase implements INetwork {
         super.destroy();
     }
 
+    /**
+     * The modem's facing, cached from its block metadata.
+     *
+     * <p>
+     * {@link #getDirection()} is reachable from a Computer Worker thread: {@code TileCable.Peripheral.getPosition()}
+     * (the wired {@code transmit} path) and {@code getLocalPeripheralName()} both call it while servicing Lua. Reading
+     * block metadata there is an off-thread world read, and on a cold chunk it can trigger a chunk lookup. The value
+     * only changes through {@link #setDirection(int)} or block placement, so it is cached; it is first resolved from a
+     * server-side caller (renderer bounds, {@code TileModemBase.getPeripheral}, neighbour changes, the tick below),
+     * which is always before a computer can call into this tile's peripheral.
+     * </p>
+     */
+    private volatile int m_direction = -1;
+
     @Override
     public int getDirection() {
+        int direction = this.m_direction;
+        if (direction < 0) {
+            direction = this.resolveDirection();
+            this.m_direction = direction;
+        }
+        return direction;
+    }
+
+    private int resolveDirection() {
         int metadata = this.getMetadata();
         if (metadata < 6) {
             return metadata;
@@ -203,6 +226,10 @@ public class TileCable extends TileModemBase implements INetwork {
         } else if (metadata < 12) {
             this.setMetadata(dir + 6);
         }
+
+        // Re-read rather than trusting `dir`: a metadata value outside the two writable ranges is left untouched, and
+        // the cache must agree with what the block actually holds.
+        this.m_direction = this.resolveDirection();
 
         // The face the modem looks at moved, so the peripheral it exposes did too. Server thread, by construction.
         this.m_localPeripheralDirty = true;
@@ -887,8 +914,10 @@ public class TileCable extends TileModemBase implements INetwork {
         }
 
         private String getLocalPeripheralName() {
-            int side = this.m_side >= 0 ? this.m_side : this.m_entity.getDirection();
-            return this.m_entity.getLocalPeripheralNameForSide(side);
+            // No getDirection() fallback: this runs on a Computer Worker thread during attach, and the wall modem's
+            // getLocalPeripheralNameForSide ignores the side anyway (the full modem always passes a real one). The old
+            // fallback read block metadata off-thread and threw it away.
+            return this.m_entity.getLocalPeripheralNameForSide(this.m_side);
         }
 
         private String[] getTypesRemote(String remoteName) {
