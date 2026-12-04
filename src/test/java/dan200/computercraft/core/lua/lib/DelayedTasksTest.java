@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -18,9 +20,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import dan200.computercraft.api.lua.ILuaEnvironment;
 import dan200.computercraft.api.lua.ILuaTask;
 import dan200.computercraft.api.lua.LuaException;
 import dan200.computercraft.api.peripheral.IComputerAccess;
+import dan200.computercraft.api.peripheral.NotAttachedException;
 
 /** Q8: covers the delayed-task queue {@link DelayedTasks} (scheduling, events, cancellation, list integrity). */
 class DelayedTasksTest {
@@ -85,6 +89,48 @@ class DelayedTasksTest {
         add(failing, 0, 3);
         DelayedTasks.update();
         assertArrayEquals(new Object[] { 3L, false, "boom" }, events().get(0));
+    }
+
+    @Test
+    void theFailureEventIsTheSameEventTheWaiterIsParkedOn() throws Exception {
+        // The success path and LuaEnvironment's wait both use ILuaEnvironment.EVENT_NAME. The failure path used to use
+        // "task_complete", so a task that failed woke nobody and the coroutine waiting on it stayed parked forever.
+        ILuaTask failing = mock(ILuaTask.class);
+        when(failing.execute()).thenThrow(new LuaException("boom"));
+        add(failing, 0, 3);
+        DelayedTasks.update();
+
+        verify(access).queueEvent(eq(ILuaEnvironment.EVENT_NAME), any(Object[].class));
+        verify(access, never()).queueEvent(eq("task_complete"), any(Object[].class));
+    }
+
+    @Test
+    void aTaskWhoseEventCannotBeQueuedDoesNotBreakTheServerTick() throws Exception {
+        // The pump runs on the server thread. A computer that detached while its task was queued makes
+        // IComputerAccess.queueEvent throw NotAttachedException; that must drop this task, not escape into the tick.
+        IComputerAccess detached = mock(IComputerAccess.class);
+        doThrow(new NotAttachedException()).when(detached)
+            .queueEvent(any(String.class), any(Object[].class));
+        assertTrue(DelayedTasks.addTask(detached, task("done"), 0, 1));
+
+        ILuaTask survivor = task("later");
+        add(survivor, 0, 2);
+
+        DelayedTasks.update();
+        verify(survivor).execute();
+    }
+
+    @Test
+    void aTaskThatThrowsAnErrorIsDroppedAndTheQueueContinues() throws Exception {
+        ILuaTask broken = mock(ILuaTask.class);
+        when(broken.execute()).thenThrow(new AssertionError("not a LuaException"));
+        add(broken, 0, 1);
+
+        ILuaTask survivor = task("later");
+        add(survivor, 0, 2);
+
+        DelayedTasks.update();
+        verify(survivor).execute();
     }
 
     @Test

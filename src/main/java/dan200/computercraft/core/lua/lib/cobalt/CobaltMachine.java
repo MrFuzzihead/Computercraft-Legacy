@@ -419,17 +419,26 @@ public class CobaltMachine implements ILuaMachine, ILuaContext {
 
         @Override
         protected Varargs invoke(LuaState state, DebugFrame frame, Varargs args) throws LuaError, UnwindThrowable {
+            // This is the soft-abort delivery point for a Java API call, and it must never touch a pending hard
+            // abort. hardAbort() sets both flags, so clearing both here downgraded a hard abort that landed while the
+            // machine was inside an API method into a catchable LuaError: a `pcall` around the call swallowed it, the
+            // program carried on, and the watchdog never aborted again because its ladder had already reached the
+            // hard-abort step. Leaving the hard-abort flag alone lets the interpreter's interrupt check raise the
+            // uncatchable HardAbortError on the next instruction, which is what a hard abort means. Mirrors
+            // CC: Tweaked, whose TimeoutState is read by the machine and never cleared by it.
+            //
+            // This check sits outside the try below on purpose: inside it, LuaError was caught by `catch (Throwable)`
+            // and re-thrown as the opaque "Java Exception Thrown: ..." text, losing the abort message.
+            if (ComputerCraft.timeoutError && hardAbort == null) {
+                String message = softAbort;
+                if (message != null) {
+                    softAbort = null;
+                    throw new LuaError(message);
+                }
+            }
+
             Object raw;
             try {
-                if (ComputerCraft.timeoutError) {
-                    String message = softAbort;
-                    if (message != null) {
-                        softAbort = null;
-                        hardAbort = null;
-                        throw new LuaError(message);
-                    }
-                }
-
                 raw = ArgumentDelegator
                     .delegateLuaObject(object, CobaltMachine.this, method, new CobaltArguments(args));
             } catch (LuaException e) {

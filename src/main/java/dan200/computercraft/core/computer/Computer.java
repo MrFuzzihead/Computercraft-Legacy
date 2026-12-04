@@ -104,14 +104,37 @@ public class Computer {
         }
     }
 
+    /**
+     * Delivers a timeout abort to the running Lua machine, if there is one.
+     *
+     * <p>
+     * This deliberately does <em>not</em> test the computer's lifecycle state. The watchdog escalates on any task that
+     * overruns, and a computer can overrun while it is {@code Starting} (a pathological {@code initLua}, a BIOS that
+     * takes too long to compile) or {@code Stopping} (a {@code shutdown()} that blocks on a peripheral, or a machine
+     * that will not unload). Gating on {@code Running} made the hard abort a no-op in exactly those two states, so the
+     * ladder could not stop the very tasks it was escalating on. The machine reference is the real precondition: once
+     * it is gone there is nothing left to abort.
+     * </p>
+     *
+     * <p>
+     * {@code abort} never takes the machine's monitor, which is held by the worker for the whole duration of a Lua
+     * run; the abort flags and the interrupt flag are both volatile, and that is what lets the watchdog reach a running
+     * VM.
+     * </p>
+     *
+     * @param hard {@code true} for a hard abort (uncatchable, unwinds the VM), {@code false} for a soft abort
+     */
     public void abort(boolean hard) {
         synchronized (this) {
-            if (this.m_state == Computer.State.Running) {
-                if (hard) {
-                    this.m_machine.hardAbort("Too long without yielding");
-                } else {
-                    this.m_machine.softAbort("Too long without yielding");
-                }
+            ILuaMachine machine = this.m_machine;
+            if (machine == null) {
+                return;
+            }
+
+            if (hard) {
+                machine.hardAbort("Too long without yielding");
+            } else {
+                machine.softAbort("Too long without yielding");
             }
         }
     }

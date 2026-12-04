@@ -3,6 +3,11 @@ package dan200.computercraft.core.computer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -405,5 +410,57 @@ class ComputerThreadTest {
         } finally {
             ComputerCraft.computerThreadTimeout = savedTimeout;
         }
+    }
+
+    @Test
+    void theWatchdogSurvivesAnOwnerThatThrowsFromAbort() throws Exception {
+        // The watchdog is a bare daemon thread: an exception escaping its loop kills timeout enforcement for the whole
+        // process, silently, and every later wedged computer runs forever. A task owner that throws from abort() did
+        // exactly that. The first lane below throws; the second must still be aborted afterwards.
+        int savedTimeout = ComputerCraft.computerThreadTimeout;
+        try {
+            ComputerCraft.computerThreadTimeout = 200;
+            ComputerThread.start();
+
+            Computer throwing = mock(Computer.class);
+            doThrow(new IllegalStateException("boom from abort")).when(throwing)
+                .abort(eq(true));
+
+            CountDownLatch firstStarted = new CountDownLatch(1);
+            ComputerThread.queueTask(blockingTask(throwing, firstStarted), throwing);
+            assertTrue(firstStarted.await(10, TimeUnit.SECONDS), "the first runaway task must start");
+
+            Computer recorded = mock(Computer.class);
+            CountDownLatch secondStarted = new CountDownLatch(1);
+            ComputerThread.queueTask(blockingTask(recorded, secondStarted), recorded);
+            assertTrue(secondStarted.await(10, TimeUnit.SECONDS), "the second runaway task must start");
+
+            // Both lanes reach their hard-abort step at roughly the same time. Whichever order the watchdog visits
+            // them in, the throwing one must not stop the other from being escalated on a later pass.
+            verify(recorded, timeout(15000).atLeastOnce()).abort(true);
+        } finally {
+            ComputerCraft.computerThreadTimeout = savedTimeout;
+        }
+    }
+
+    private static ITask blockingTask(final Computer owner, final CountDownLatch started) {
+        return new ITask() {
+
+            @Override
+            public Computer getOwner() {
+                return owner;
+            }
+
+            @Override
+            public void execute() {
+                started.countDown();
+                try {
+                    Thread.sleep(60000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread()
+                        .interrupt();
+                }
+            }
+        };
     }
 }

@@ -62,6 +62,40 @@ public class TileCable extends TileModemBase implements INetwork {
     private boolean m_destroyed = false;
     private int m_lastSearchID = 0;
 
+    /**
+     * The peripheral adjacent to this modem, resolved by {@link #refreshLocalPeripheral()} on the server thread.
+     *
+     * <p>
+     * It is cached because the alternative is resolving it wherever it is asked for, and one of those callers is
+     * {@code TileCable.Peripheral.attach}, which runs on a Computer Worker thread (peripheral attach work is queued
+     * through {@code ComputerThread}). Resolving there reached {@code World.getBlockMetadata},
+     * {@code World.getTileEntity}, the whole peripheral provider and decorator chain, and
+     * {@code TileComputerBase.createServerComputer()} &mdash; which registers a {@code ServerComputer} in the global
+     * registry. That is a world read, an off-thread chunk lookup, and a concurrent map write from a worker, and it is
+     * what produced both the registry's {@code ConcurrentModificationException} and the null-{@code getBlock()} NPE
+     * during turtle destruction. The {@code IDAssigner.getNextIDFromFile} call in the name build was a disk read on
+     * the same thread.
+     * </p>
+     *
+     * <p>
+     * Volatile because the server thread writes it and Computer Worker threads read it through
+     * {@link #getConnectedPeripheral()} / {@link #getConnectedPeripheralName()}.
+     * </p>
+     */
+    private volatile IPeripheral m_localPeripheral;
+    private volatile String m_localPeripheralName;
+
+    /**
+     * Set whenever the resolved peripheral may have changed; consumed by {@link #updateEntity()} on the server thread.
+     *
+     * <p>
+     * Volatile rather than strictly "server thread only" as a guard: every current caller of {@code networkChanged()}
+     * is server-side, but this flag is a hint that can be set from any thread without harm, and a set that never became
+     * visible would leave a stale peripheral exposed on the network indefinitely.
+     * </p>
+     */
+    private volatile boolean m_localPeripheralDirty = true;
+
     @SideOnly(Side.CLIENT)
     public static void registerIcons(IIconRegister iconRegister) {
         s_modemIcons[0] = iconRegister.registerIcon("computercraft:wiredModemFace");
@@ -141,6 +175,10 @@ public class TileCable extends TileModemBase implements INetwork {
     public void destroy() {
         if (!this.m_destroyed) {
             this.m_destroyed = true;
+            // A worker can still ask this tile for its local peripheral while the destruction task unwinds; clear the
+            // cache rather than letting it report a peripheral whose block is gone.
+            this.m_localPeripheral = null;
+            this.m_localPeripheralName = null;
             this.networkChanged();
         }
 
@@ -165,6 +203,9 @@ public class TileCable extends TileModemBase implements INetwork {
         } else if (metadata < 12) {
             this.setMetadata(dir + 6);
         }
+
+        // The face the modem looks at moved, so the peripheral it exposes did too. Server thread, by construction.
+        this.m_localPeripheralDirty = true;
     }
 
     @Override
@@ -216,10 +257,16 @@ public class TileCable extends TileModemBase implements INetwork {
             }
         }
 
-        if (!this.worldObj.isRemote && this.m_peripheralAccessAllowed) {
-            // 1.7.10 does not tell us which neighbour changed, so re-scan the network when this modem is acting as a
-            // hub. This is what lets a chest placed next to an already-enabled modem become visible.
-            this.networkChanged();
+        if (!this.worldObj.isRemote) {
+            // The neighbour may now be, or no longer be, the peripheral this modem exposes. Refresh it on this
+            // (server) thread; the attach task that reads it runs on a worker and must not do the resolving itself.
+            this.m_localPeripheralDirty = true;
+
+            if (this.m_peripheralAccessAllowed) {
+                // 1.7.10 does not tell us which neighbour changed, so re-scan the network when this modem is acting as
+                // a hub. This is what lets a chest placed next to an already-enabled modem become visible.
+                this.networkChanged();
+            }
         }
     }
 
@@ -336,6 +383,11 @@ public class TileCable extends TileModemBase implements INetwork {
         super.readFromNBT(nbttagcompound);
         this.m_peripheralAccessAllowed = nbttagcompound.getBoolean("peripheralAccess");
         this.m_attachedPeripheralID = nbttagcompound.getInteger("peripheralID");
+        // The restored id and access flag change what name the cache would produce, so it must be rebuilt on the next
+        // server tick rather than inherited from whatever this tile object held before.
+        this.m_localPeripheralDirty = true;
+        this.m_localPeripheral = null;
+        this.m_localPeripheralName = null;
     }
 
     @Override
@@ -432,6 +484,12 @@ public class TileCable extends TileModemBase implements INetwork {
     public void updateEntity() {
         super.updateEntity();
         if (!this.worldObj.isRemote) {
+            // Refresh the cached local peripheral before anything reads it. This is the only place the world is read
+            // for it, and it runs on the server thread.
+            if (this.m_localPeripheralDirty) {
+                this.refreshLocalPeripheral();
+            }
+
             synchronized (this.m_peripheralsByName) {
                 if (!this.m_peripheralsKnown) {
                     this.findPeripherals();
@@ -537,6 +595,9 @@ public class TileCable extends TileModemBase implements INetwork {
                     public void visit(TileCable modem, int distance) {
                         synchronized (modem.m_peripheralsByName) {
                             modem.m_peripheralsKnown = false;
+                            // The network membership changed, so every node's cached local peripheral may have moved
+                            // with it. Marked here, refreshed on each tile's next server tick.
+                            modem.m_localPeripheralDirty = true;
                         }
                     }
                 });
@@ -581,10 +642,14 @@ public class TileCable extends TileModemBase implements INetwork {
     private void findPeripherals() {
         final Map<String, IPeripheral> newPeripheralsByName = new HashMap<>();
         if (this.canExposePeripheral()) {
+            // Server thread only (called from updateEntity). Refreshing each node's cache here means the network map
+            // is built from this tick's world state rather than whatever each tile last happened to cache.
+            this.refreshLocalPeripheral();
             this.searchNetwork(new TileCable.ICableVisitor() {
 
                 @Override
                 public void visit(TileCable modem, int distance) {
+                    modem.refreshLocalPeripheral();
                     modem.collectLocalPeripherals(newPeripheralsByName);
                 }
             });
@@ -608,43 +673,66 @@ public class TileCable extends TileModemBase implements INetwork {
     public void togglePeripheralAccess() {
         if (!this.m_peripheralAccessAllowed) {
             this.m_peripheralAccessAllowed = true;
-            if (this.getConnectedPeripheral() == null) {
+            // Resolve now, on this thread: the caller is deciding whether the modem has anything to expose, and this
+            // is a server-side interaction, so this is also where the cache must be brought up to date.
+            this.refreshLocalPeripheral();
+            if (this.m_localPeripheral == null) {
                 this.m_peripheralAccessAllowed = false;
                 return;
             }
         } else {
             this.m_peripheralAccessAllowed = false;
+            this.refreshLocalPeripheral();
         }
 
         this.updateAnim();
         this.networkChanged();
     }
 
-    public String getConnectedPeripheralName() {
-        IPeripheral periph = this.getConnectedPeripheral();
-        if (periph != null) {
-            String type = periph.getType();
-            if (this.m_attachedPeripheralID < 0) {
-                this.m_attachedPeripheralID = IDAssigner.getNextIDFromFile(
-                    new File(ComputerCraft.getWorldDir(this.worldObj), "computer/lastid_" + type + ".txt"));
-            }
+    /**
+     * Re-resolves the peripheral this modem exposes. Server thread only: it reads block metadata, the tile entity and
+     * the provider/decorator chain, and it may allocate a peripheral id from disk.
+     */
+    private void refreshLocalPeripheral() {
+        this.m_localPeripheralDirty = false;
 
-            return type + "_" + this.m_attachedPeripheralID;
-        } else {
-            return null;
-        }
-    }
-
-    protected IPeripheral getConnectedPeripheral() {
+        IPeripheral peripheral = null;
         if (this.m_peripheralAccessAllowed && this.getPeripheralType() == PeripheralType.WiredModemWithCable) {
             int dir = this.getDirection();
             int x = this.xCoord + Facing.offsetsXForSide[dir];
             int y = this.yCoord + Facing.offsetsYForSide[dir];
             int z = this.zCoord + Facing.offsetsZForSide[dir];
-            return PeripheralUtil.getPeripheral(this.worldObj, x, y, z, Facing.oppositeSide[dir]);
-        } else {
-            return null;
+            peripheral = PeripheralUtil.getPeripheral(this.worldObj, x, y, z, Facing.oppositeSide[dir]);
         }
+
+        this.m_localPeripheral = peripheral;
+        this.m_localPeripheralName = peripheral != null ? this.computeLocalPeripheralName(peripheral) : null;
+    }
+
+    private String computeLocalPeripheralName(IPeripheral peripheral) {
+        String type = peripheral.getType();
+        if (this.m_attachedPeripheralID < 0) {
+            this.m_attachedPeripheralID = IDAssigner.getNextIDFromFile(
+                new File(ComputerCraft.getWorldDir(this.worldObj), "computer/lastid_" + type + ".txt"));
+        }
+
+        return type + "_" + this.m_attachedPeripheralID;
+    }
+
+    /**
+     * The {@code type_id} name of the peripheral this modem exposes, or {@code null}.
+     *
+     * <p>
+     * Answers from the cache refreshed in {@link #updateEntity()}, so it is safe to call from a Computer Worker thread
+     * (which is what {@code TileCable.Peripheral.attach} does). It never reads the world and never touches disk.
+     * </p>
+     */
+    public String getConnectedPeripheralName() {
+        return this.m_localPeripheralName;
+    }
+
+    protected IPeripheral getConnectedPeripheral() {
+        return this.m_localPeripheral;
     }
 
     private static void enqueue(Queue<TileCable.SearchLoc> queue, World world, int x, int y, int z,

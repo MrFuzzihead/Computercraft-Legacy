@@ -41,6 +41,14 @@ import net.minecraft.world.World;
  * nothing. Return {@code base} (or {@code null}) to leave it unchanged.</li>
  * <li>It runs on every resolution — once per side per neighbour change — so keep it cheap and free of per-instance
  * state. The merge primitive is cheap because it only concatenates method-name arrays.</li>
+ * <li><strong>It does not always run on the server thread.</strong> A wired modem resolving the peripheral attached to
+ * it does so inside {@code IPeripheral.attach} / {@code detach}, which ComputerCraft runs on a Computer Worker thread
+ * so that a slow peripheral cannot stall the server tick. A decorator must therefore be safe to call from any thread
+ * that can reach {@code ComputerCraft.getPeripheralAt}: do not mutate the world, do not load chunks, do not touch
+ * another tile's state, and do not assume {@code MinecraftServer.getServer().isCallingFromMinecraftThread()
+ * == true}. Reading a tile entity at the given coordinates and building a module from it is fine — that is what every
+ * decorator does — but anything that would need the main thread belongs in the peripheral's own method calls, which
+ * are always made on the computer's worker lane.</li>
  * <li>{@code equals} must change when the visible method set changes. {@code Computer.setPeripheral} keeps the
  * <em>existing</em> peripheral object while {@code equals} holds, and {@code PeripheralWrapper} caches the method list
  * at attach, so a decorator that hides a changed method set behind a stable {@code equals} is never re-attached.</li>
