@@ -212,6 +212,13 @@ That backport is substantial, and predates the Minecraft
     is now logged once and skipped, where the old code swallowed the exception
     with an empty catch.
 
+  - the cc.audio.tts ROM module
+    (assets/computercraft/lua/rom/modules/main/cc/audio/tts.lua) was extended
+    with the HTTP error handling, parameter support, bounded speaker wait, and
+    sentence playback work from FuzziTTS
+    (https://github.com/MrFuzzihead/FuzziTTS, MIT, copyright Duncan Campbell),
+    adapted to CCLegacy's pcm_u8 default and table-based DFPWM decoder.
+
   - the turtle refuel handler registry, ported from CC: Tweaked 1.120.2:
       * dan200.computercraft.api.turtle.TurtleRefuelHandler
       * dan200.computercraft.impl.TurtleRefuelHandlers

@@ -1,4 +1,4 @@
-# In-game test packs (Batches A–P)
+# In-game test packs (Batches A–P + TTS)
 
 Every script here is self-checking: it prints a `RESULT ...` block and, on a real terminal, repeats
 the verdict as the **last line on screen** (CraftOS has no scrollback). Scripts whose name contains
@@ -8,6 +8,7 @@ the verdict as the **last line on screen** (CraftOS has no scrollback). Scripts 
 
 ```bat
 copy docs\ingame-tests\batch-*\*.lua "run\client\saves\<World>\computer\<id>\"
+copy docs\ingame-tests\tts\*.lua "run\client\saves\<World>\computer\<id>\"
 copy docs\ingame-tests\readlog_manual.lua "run\client\saves\<World>\computer\<id>\"
 ```
 
@@ -33,3 +34,6 @@ docs/ROM_PARITY_GAPS.md.
 
 Each batch's `README.md` lists the items the scripts cannot assert — custom item names, audible
 speaker output, GTNHLib block properties, `/startup` across a reboot, and so on.
+
+The `tts/` pack validates `cc.audio.tts`; it needs a speaker and a reachable transcoder endpoint
+for its real-audio checks and runs the rest offline. See `tts/README.md`.

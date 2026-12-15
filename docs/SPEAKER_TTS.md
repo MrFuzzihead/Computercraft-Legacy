@@ -30,13 +30,19 @@ in-game computer ──HTTP GET──▶ transcoder ──▶ TTS provider (MP3/
 | Method          | `GET`                                                              |
 | Query: `text`   | Required. The text to synthesise (URL-encoded by the module).      |
 | Query: `lang`   | Optional. BCP-47 / provider language code. Default `en`.           |
-| Query: `format` | Optional. One of `dfpwm` (default), `pcm_u8`, `pcm_s8`.            |
+| Query: `format` | Optional. One of `pcm_u8` (default), `pcm_s8`, `dfpwm`.           |
 | Query: `voice`  | Optional. Provider-specific voice id.                              |
+| Query: `speed`  | Optional. Speaking speed, e.g. `0.5` to `2.0`.                     |
+| Query: `sentence_silence` | Optional. Seconds of silence between sentences, `0` to `2`. |
+| Query: `speaker` | Optional. Provider-specific speaker id or name.                   |
 | Response body   | **Raw audio bytes** in the requested `format`. No JSON, no base64. |
 | Status          | `200` on success; any non-2xx is treated as failure by `http.get`. |
 
 The module streams the body in chunks and feeds it to the speaker, so the
 service may stream the response (chunked transfer encoding) for low latency.
+`tts.speak` also accepts `headers` and `timeout` options; `tts.speak_sentences`
+splits text and queues one request per sentence. The default format remains
+`pcm_u8` for universal ffmpeg compatibility.
 
 ### Format semantics (must match exactly)
 
@@ -85,7 +91,7 @@ app.get("/say", async (req, res) => {
   const text = String(req.query.text ?? "");
   const lang = String(req.query.lang ?? "en");
   const voice = req.query.voice ? String(req.query.voice) : undefined;
-  const format = String(req.query.format ?? "dfpwm");
+  const format = String(req.query.format ?? "pcm_u8");
   if (!text) return res.status(400).end("missing text");
   if (!FORMAT_ARGS[format]) return res.status(400).end("bad format");
 

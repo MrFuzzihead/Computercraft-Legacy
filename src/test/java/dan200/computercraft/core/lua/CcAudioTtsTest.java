@@ -1,6 +1,7 @@
 package dan200.computercraft.core.lua;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,13 +25,12 @@ import dan200.computercraft.core.lua.lib.cobalt.CobaltConverter;
 import dan200.computercraft.core.lua.lib.cobalt.CobaltMachine;
 
 /**
- * Tests for the pure helpers of the {@code cc.audio.tts} Lua module
+ * Pure-helper and source-shape tests for the {@code cc.audio.tts} Lua module
  * ({@code rom/modules/main/cc/audio/tts.lua}).
  *
  * <p>
- * Only the I/O-free surface is exercised here ({@code tts.url} and
- * {@code tts.pcm_samples}); the streaming/HTTP paths require a live speaker and
- * event loop and are covered by integration usage instead.
+ * The I/O-free surface is exercised here; the streaming, HTTP, back-pressure and
+ * sentence paths are covered by {@link CcAudioTtsRuntimeTest}.
  * </p>
  */
 class CcAudioTtsTest {
@@ -171,6 +171,68 @@ class CcAudioTtsTest {
             "local ok, err = pcall(tts.url, 'hi', { endpoint = 'http://h', format = 'mp3' })\n" + "_capture(ok, err)");
         assertEquals(Boolean.FALSE, cap.args[0]);
         assertTrue(((String) cap.args[1]).contains("mp3"));
+    }
+
+    @Test
+    void testUrlIncludesNewOptions() {
+        ResultCapture cap = new ResultCapture();
+        run(
+            buildMachine(cap),
+            buildPreamble(),
+            "_capture(tts.url('hi', { endpoint = 'http://h/s', format = 'pcm_s8', speed = 0.5, "
+                + "sentence_silence = 0.2, speaker = 'bob' }))");
+        assertEquals(
+            "http://h/s?text=hi&lang=en&format=pcm_s8&speed=0.5&sentence_silence=0.2&speaker=bob",
+            cap.args[0]);
+    }
+
+    @Test
+    void testUrlAcceptsNumericSpeaker() {
+        ResultCapture cap = new ResultCapture();
+        run(buildMachine(cap), buildPreamble(), "_capture(tts.url('hi', { endpoint = 'http://h', speaker = 7 }))");
+        assertTrue(((String) cap.args[0]).contains("speaker=7"));
+    }
+
+    @Test
+    void testUrlValidatesNewOptions() {
+        ResultCapture cap = new ResultCapture();
+        run(
+            buildMachine(cap),
+            buildPreamble(),
+            "local ok1, err1 = pcall(tts.url, 'hi', { endpoint = 'http://h', speaker = {} })\n"
+                + "local ok2, err2 = pcall(tts.url, 'hi', { endpoint = 'http://h', speed = 'fast' })\n"
+                + "_capture(ok1, err1, ok2, err2)");
+        assertEquals(Boolean.FALSE, cap.args[0]);
+        assertTrue(((String) cap.args[1]).contains("string or number"));
+        assertEquals(Boolean.FALSE, cap.args[2]);
+        assertTrue(((String) cap.args[3]).contains("number"));
+    }
+
+    @Test
+    void testDefaultTimeoutAndSentenceExports() {
+        ResultCapture cap = new ResultCapture();
+        run(
+            buildMachine(cap),
+            buildPreamble(),
+            "_capture(tts.timeout, type(tts.split_sentences), type(tts.speak_sentences))");
+        assertEquals(60.0, ((Number) cap.args[0]).doubleValue());
+        assertEquals("function", cap.args[1]);
+        assertEquals("function", cap.args[2]);
+    }
+
+    @Test
+    void testYieldingCallsAreNotWrappedInPcall() {
+        assertFalse(ttsSource.contains("pcall(stream"));
+        assertFalse(ttsSource.contains("pcall(http.get"));
+        assertFalse(ttsSource.contains("pcall(function() return http.get"));
+        assertTrue(ttsSource.contains("http.get({"));
+    }
+
+    @Test
+    void testKeepsPcmU8DefaultAndTableDecoder() {
+        assertTrue(ttsSource.contains("opts.format or \"pcm_u8\""));
+        assertTrue(ttsSource.contains("pcall(decoder, { string.byte(chunk, 1, #chunk) })"));
+        assertFalse(ttsSource.contains("make_decoder()("));
     }
 
     // ── pcm conversion ──────────────────────────────────────────────────────────
