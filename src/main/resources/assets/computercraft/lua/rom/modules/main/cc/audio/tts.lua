@@ -44,6 +44,7 @@ local dfpwm = require "cc.audio.dfpwm"
 -- maximum-sized buffer.
 local MAX_SAMPLES   = 128 * 1024
 local DFPWM_CHUNK   = 16 * 1024
+local SPEAKER_WAIT  = 5
 local SUPPORTED     = { dfpwm = true, pcm_u8 = true, pcm_s8 = true }
 
 local tts = {}
@@ -55,6 +56,10 @@ tts.endpoint = nil
 --- and error messages to the current computer's stdout to aid debugging.
 -- @field debug
 tts.debug = false
+--- Default HTTP request timeout in seconds.
+-- Used when `opts.timeout` is not supplied to [`speak`].
+-- @field timeout
+tts.timeout = 60
 --- Number of signed-8 PCM samples to send to `speaker.playAudio` at once.
 -- If a server or client drops large bursts this can be reduced to avoid
 -- packet/line buffer overflow. Defaults to nil (no splitting). Set to e.g.
@@ -65,6 +70,23 @@ tts.play_chunk_samples = 4096
 -- Useful to smooth bursts; default nil (no sleep). Typical values: 0.01.
 -- @field play_inter_chunk_sleep
 tts.play_inter_chunk_sleep = nil
+
+--- Wait for the speaker to accept more audio, with a bound so a detached or
+--- stuck speaker cannot wedge the program forever.
+local function wait_for_speaker()
+    local timer = os.startTimer(SPEAKER_WAIT)
+    while true do
+        local event, param = os.pullEvent()
+        if event == "speaker_audio_empty" then
+            pcall(os.cancelTimer, timer)
+            return true
+        elseif event == "timer" and param == timer then
+            return false
+        elseif event == "terminate" then
+            error("Terminated", 0)
+        end
+    end
+end
 
 -- ── Pure helpers (no I/O — safe to unit test) ────────────────────────────────
 
@@ -86,8 +108,12 @@ end
 --- Build the transcoder request URL for some text.
 --
 -- @tparam string text The text to synthesise.
--- @tparam[opt] table opts Options: `endpoint`, `lang`, `voice`, `format`.
+-- @tparam[opt] table opts Options: `endpoint`, `lang`, `voice`, `format`,
+--   `speed`, `sentence_silence`, and `speaker`.
 --   - `format`: One of `"pcm_u8"` (default), `"pcm_s8"`, or `"dfpwm"`.
+--   - `speed`: Speaking speed, e.g. `0.5` to `2.0`.
+--   - `sentence_silence`: Seconds of silence between sentences, `0` to `2`.
+--   - `speaker`: Provider-specific speaker id or name (string or number).
 -- @treturn string The fully-formed request URL.
 local function build_url(text, opts)
     expect(1, text, "string")
@@ -110,6 +136,20 @@ local function build_url(text, opts)
     if opts.voice ~= nil then
         expect(2, opts.voice, "string")
         url = append_query(url, "voice", opts.voice)
+    end
+    if opts.speed ~= nil then
+        expect(2, opts.speed, "number")
+        url = append_query(url, "speed", tostring(opts.speed))
+    end
+    if opts.sentence_silence ~= nil then
+        expect(2, opts.sentence_silence, "number")
+        url = append_query(url, "sentence_silence", tostring(opts.sentence_silence))
+    end
+    if opts.speaker ~= nil then
+        if type(opts.speaker) ~= "string" and type(opts.speaker) ~= "number" then
+            error("opts.speaker must be a string or number", 2)
+        end
+        url = append_query(url, "speaker", tostring(opts.speaker))
     end
     return url
 end
@@ -155,26 +195,37 @@ local function stream(speaker, handle, opts)
     opts = opts or {}
     expect(3, opts, "table")
 
+    if type(speaker.playAudio) ~= "function" then
+        return nil, "speaker does not support playAudio"
+    end
+    if type(handle.read) ~= "function" then
+        return nil, "invalid HTTP response handle"
+    end
+
     local format = opts.format or "pcm_u8"
     if not SUPPORTED[format] then
         return nil, "Unsupported format '" .. tostring(format) .. "'"
     end
     local volume = opts.volume
+    if volume ~= nil and (type(volume) ~= "number" or volume < 0 or volume > 3) then
+        return nil, "volume must be a number between 0 and 3"
+    end
 
     local read_size, decoder
     if format == "dfpwm" then
-        read_size = math.min(opts.chunk_size or DFPWM_CHUNK, DFPWM_CHUNK)
+        read_size = math.max(1, math.min(opts.chunk_size or DFPWM_CHUNK, DFPWM_CHUNK))
         decoder = dfpwm.make_decoder()
     else
         -- pcm_u8 or pcm_s8: stream in reasonable chunks (not too large)
-        read_size = math.min(opts.chunk_size or MAX_SAMPLES, MAX_SAMPLES)
+        read_size = math.max(1, math.min(opts.chunk_size or MAX_SAMPLES, MAX_SAMPLES))
     end
 
     local total_bytes = 0
     local total_samples = 0
     while true do
         if tts.debug then print("tts: reading chunk (size=", read_size, ")") end
-        local chunk = handle.read(read_size)
+        local ok_read, chunk = pcall(function() return handle.read(read_size) end)
+        if not ok_read then return nil, chunk end
 
         if not chunk or #chunk == 0 then
             -- Treat an empty read as EOF. With chunked playAudio this is reliable
@@ -191,7 +242,9 @@ local function stream(speaker, handle, opts)
             local samples
             if tts.debug then print("tts: got chunk bytes=", #chunk) end
             if format == "dfpwm" then
-                samples = decoder({ string.byte(chunk, 1, #chunk) })
+                local ok_decode, decoded = pcall(decoder, { string.byte(chunk, 1, #chunk) })
+                if not ok_decode then return nil, decoded end
+                samples = decoded
             else
                 samples = pcm_samples(chunk, format)
             end
@@ -225,22 +278,31 @@ local function stream(speaker, handle, opts)
                     -- copy slice [i..to]
                     local slice = {}
                     for j = i, to do slice[#slice + 1] = samples[j] end
-                    while not speaker.playAudio(slice, volume) do
+                    while true do
+                        local ok_play, accepted = pcall(speaker.playAudio, slice, volume)
+                        if not ok_play then return nil, accepted end
+                        if accepted then break end
                         if tts.debug then print("tts: playAudio back-pressure (slice), waiting for speaker_audio_empty") end
-                        os.pullEvent("speaker_audio_empty")
+                        if not wait_for_speaker() then return nil, "speaker did not consume audio" end
                     end
                     if tts.debug then print("tts: queued slice samples=", #slice) end
                     if inter_sleep and inter_sleep > 0 then os.sleep(inter_sleep) end
                     i = to + 1
                 end
             else
-                while not speaker.playAudio(samples, volume) do
+                while true do
+                    local ok_play, accepted = pcall(speaker.playAudio, samples, volume)
+                    if not ok_play then return nil, accepted end
+                    if accepted then break end
                     if tts.debug then print("tts: playAudio back-pressure, waiting for speaker_audio_empty") end
-                    os.pullEvent("speaker_audio_empty")
+                    if not wait_for_speaker() then return nil, "speaker did not consume audio" end
                 end
                 if tts.debug then print("tts: queued samples to speaker") end
             end
         end
+    end
+    if total_bytes == 0 then
+        return nil, "server returned no audio"
     end
     return true
 end
@@ -253,8 +315,11 @@ end
 -- @tparam table speaker A wrapped speaker peripheral (e.g. `peripheral.find("speaker")`).
 -- @tparam string text   The text to speak.
 -- @tparam[opt] table opts Options: `endpoint`, `lang`, `voice`, `format`,
--- `volume`, `chunk_size`.
+--   `speed`, `sentence_silence`, `speaker`, `headers`, `timeout`, `volume`,
+--   `chunk_size`, `play_chunk_samples`, `play_inter_chunk_sleep`.
 --   - `format`: One of `"pcm_u8"` (default), `"pcm_s8"`, or `"dfpwm"`.
+--   - `headers`: Extra HTTP headers passed to `http.get`.
+--   - `timeout`: Request timeout in seconds (defaults to `tts.timeout`).
 -- @treturn[1] true On success.
 -- @treturn[2] nil On failure.
 -- @treturn[2] string An error message.
@@ -263,21 +328,108 @@ local function speak(speaker, text, opts)
     expect(2, text, "string")
     opts = opts or {}
     expect(3, opts, "table")
+    if opts.headers ~= nil then expect(3, opts.headers, "table") end
+    if opts.timeout ~= nil then expect(3, opts.timeout, "number") end
 
-    if not http then error("HTTP API is disabled", 2) end
+    local volume = opts.volume
+    if volume ~= nil and (type(volume) ~= "number" or volume < 0 or volume > 3) then
+        return nil, "volume must be a number between 0 and 3"
+    end
+    if not http then return nil, "HTTP API is disabled" end
 
-    local url = build_url(text, opts)
+    local ok_url, url = pcall(build_url, text, opts)
+    if not ok_url then return nil, url end
     if tts.debug then print("tts: speak requesting URL=", url) end
-    local handle, err = http.get(url, nil, true)
+
+    -- The CCLegacy http.get accepts an options table. Do not pcall this:
+    -- http.get yields, and non-resumable runtimes cannot yield across pcall.
+    local handle, err, response = http.get({
+        url = url,
+        headers = opts.headers,
+        binary = true,
+        timeout = opts.timeout or tts.timeout,
+    })
     if not handle then
-        local msg = tostring(err or "Could not connect")
-        return nil, ("Request to %s failed: %s"):format(url, msg)
+        local detail = tostring(err or "Could not connect")
+        if response then
+            local ok, body = pcall(function() return response.readAll() end)
+            if ok and type(body) == "string" and #body > 0 then detail = body end
+            pcall(function() response.close() end)
+        end
+        return nil, ("Request to %s failed: %s"):format(url, detail)
     end
 
-    local ok, result = pcall(stream, speaker, handle, opts)
-    handle.close()
-    if not ok then return nil, result end
-    return result
+    local code = 200
+    if handle.getResponseCode then
+        local ok, value = pcall(handle.getResponseCode)
+        if ok and type(value) == "number" then code = value end
+    end
+    if code >= 400 then
+        local body = "request failed"
+        local ok, value = pcall(function() return handle.readAll() end)
+        if ok and type(value) == "string" and #value > 0 then body = value end
+        pcall(function() handle.close() end)
+        return nil, ("HTTP %d: %s"):format(code, body)
+    end
+
+    -- stream yields on speaker backpressure; call it directly so the module
+    -- stays usable on runtimes whose pcall cannot yield.
+    local result, info = stream(speaker, handle, opts)
+    pcall(function() handle.close() end)
+    if not result then return nil, info end
+    return true
+end
+
+--- Split text into sentence-sized requests.
+--
+-- Punctuation followed by whitespace ends a sentence, so abbreviations may
+-- split. Good enough for announcements and status messages.
+-- @tparam string text The text to split.
+-- @treturn {string...} The trimmed, non-empty sentences.
+local function split_sentences(text)
+    text = tostring(text)
+    local sentences = {}
+    local start = 1
+    while start <= #text do
+        local s, e = text:find("[%.!?]+%s+", start)
+        if not s then
+            local tail = text:sub(start):match("^%s*(.-)%s*$")
+            if tail ~= "" then sentences[#sentences + 1] = tail end
+            break
+        end
+        local piece = text:sub(start, e):match("^%s*(.-)%s*$")
+        if piece ~= "" then sentences[#sentences + 1] = piece end
+        start = e + 1
+    end
+    return sentences
+end
+
+--- Speak text sentence by sentence.
+--
+-- Each sentence is queued with a separate [`speak`] call, so the next HTTP
+-- request overlaps the speaker draining the previous sentence.
+-- @tparam table speaker A wrapped speaker peripheral.
+-- @tparam string text The text to speak.
+-- @tparam[opt] table opts Options passed through to [`speak`].
+-- @treturn[1] true On success.
+-- @treturn[2] nil On failure.
+-- @treturn[2] string An error message.
+local function speak_sentences(speaker, text, opts)
+    expect(1, speaker, "table")
+    expect(2, text, "string")
+    opts = opts or {}
+    expect(3, opts, "table")
+
+    local sentences = split_sentences(text)
+    if #sentences == 0 then return nil, "missing text" end
+    if #sentences == 1 then return speak(speaker, sentences[1], opts) end
+    for index = 1, #sentences do
+        local ok, err = speak(speaker, sentences[index], opts)
+        if not ok then
+            return nil, ("sentence %d/%d: %s"):format(index, #sentences, tostring(err))
+        end
+    end
+    return true
 end
 
 --- Play a short test tone through the speaker to verify end-to-end audio.
@@ -310,10 +462,12 @@ end
 
 tts.testTone = testTone
 
-tts.url         = build_url
-tts.pcm_samples = pcm_samples
-tts.stream      = stream
-tts.speak       = speak
+tts.url             = build_url
+tts.pcm_samples     = pcm_samples
+tts.stream          = stream
+tts.speak           = speak
+tts.split_sentences = split_sentences
+tts.speak_sentences = speak_sentences
 
 return tts
 
