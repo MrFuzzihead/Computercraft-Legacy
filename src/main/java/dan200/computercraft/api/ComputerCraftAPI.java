@@ -2,11 +2,13 @@ package dan200.computercraft.api;
 
 import java.lang.reflect.Method;
 
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 
 import dan200.computercraft.api.filesystem.IMount;
 import dan200.computercraft.api.filesystem.IWritableMount;
 import dan200.computercraft.api.media.IMediaProvider;
+import dan200.computercraft.api.network.IWiredNetworkBridge;
 import dan200.computercraft.api.peripheral.IPeripheral;
 import dan200.computercraft.api.peripheral.IPeripheralDecorator;
 import dan200.computercraft.api.peripheral.IPeripheralProvider;
@@ -36,6 +38,7 @@ public final class ComputerCraftAPI {
     private static Method computerCraft_registerEnergyAdapterFactory = null;
     private static Method computerCraft_getPeripheralAt = null;
     private static Method computerCraft_registerPeripheralDecorator = null;
+    private static Method computerCraft_createWiredNetworkBridge = null;
 
     public static boolean isInstalled() {
         findCC();
@@ -246,6 +249,41 @@ public final class ComputerCraftAPI {
     }
 
     /**
+     * Creates a virtual wired-network edge between two loaded ComputerCraft cable nodes.
+     *
+     * <p>
+     * The edge merges packet routing, remote peripheral discovery, distance calculation, and invalidation propagation
+     * without changing either network's physical topology. Multiple bridges between the same components are
+     * deduplicated by the visited-set traversal, so parallel bridges and cycles cannot duplicate packets or loop.
+     * </p>
+     *
+     * <p>
+     * Server-thread only. Returns {@code null} when either argument is not a loaded server-side ComputerCraft wired
+     * cable node, when both arguments are the same tile, or when the API implementation is unavailable. The caller
+     * owns the returned handle and must call {@link IWiredNetworkBridge#detach()} when the link is removed.
+     * ComputerCraft
+     * does not persist bridges; they invalidate automatically when either endpoint tile is destroyed, invalidated, or
+     * unloaded, and the caller recreates them after reload.
+     * </p>
+     *
+     * @param a first endpoint tile
+     * @param b second endpoint tile, in any loaded server-side world/dimension
+     * @return a bridge handle, or {@code null} if the endpoints are invalid
+     */
+    public static IWiredNetworkBridge createWiredNetworkBridge(TileEntity a, TileEntity b) {
+        if (a == null || b == null) {
+            return null;
+        }
+        findCC();
+        if (computerCraft_createWiredNetworkBridge != null) {
+            try {
+                return (IWiredNetworkBridge) computerCraft_createWiredNetworkBridge.invoke(null, a, b);
+            } catch (Exception var3) {}
+        }
+        return null;
+    }
+
+    /**
      * Registers a decorator, which may wrap a peripheral ComputerCraft has already resolved.
      *
      * <p>
@@ -321,6 +359,9 @@ public final class ComputerCraftAPI {
                 computerCraft_registerPeripheralDecorator = findCCMethod(
                     "registerPeripheralDecorator",
                     new Class[] { IPeripheralDecorator.class });
+                computerCraft_createWiredNetworkBridge = findCCMethod(
+                    "createWiredNetworkBridge",
+                    new Class[] { TileEntity.class, TileEntity.class });
             } catch (Exception var4) {
                 // Do not reference ComputerCraft.logger here: this lookup also runs when the mod is absent.
                 org.apache.logging.log4j.LogManager.getLogger("ComputerCraftAPI")

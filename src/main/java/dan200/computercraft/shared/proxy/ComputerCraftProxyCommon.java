@@ -314,7 +314,14 @@ public abstract class ComputerCraftProxyCommon implements IComputerCraftProxy {
         ComputerCraft.Blocks.peripheral = new BlockPeripheral();
         GameRegistry.registerBlock(ComputerCraft.Blocks.peripheral, ItemPeripheral.class, "CC-Peripheral");
         ComputerCraft.Blocks.cable = new BlockCable();
-        GameRegistry.registerBlock(ComputerCraft.Blocks.cable, ItemCable.class, "CC-Cable");
+        if (dan200.computercraft.compat.fmp.FmpCompat.isAvailable()) {
+            GameRegistry.registerBlock(
+                ComputerCraft.Blocks.cable,
+                dan200.computercraft.compat.fmp.FmpItemCable.class,
+                "CC-Cable");
+        } else {
+            GameRegistry.registerBlock(ComputerCraft.Blocks.cable, ItemCable.class, "CC-Cable");
+        }
         ComputerCraft.Blocks.commandComputer = BlockCommandComputer.createComputerBlock();
         GameRegistry.registerBlock(ComputerCraft.Blocks.commandComputer, ItemCommandComputer.class, "command_computer");
         ComputerCraft.Blocks.redstoneRelay = new BlockRedstoneRelay();

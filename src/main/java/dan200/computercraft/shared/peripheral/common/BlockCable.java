@@ -1,6 +1,5 @@
 package dan200.computercraft.shared.peripheral.common;
 
-import net.minecraft.block.Block;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.util.Facing;
 import net.minecraft.util.IIcon;
@@ -11,26 +10,14 @@ import cpw.mods.fml.relauncher.SideOnly;
 import dan200.computercraft.ComputerCraft;
 import dan200.computercraft.shared.peripheral.PeripheralType;
 import dan200.computercraft.shared.peripheral.modem.TileCable;
+import dan200.computercraft.shared.peripheral.modem.WiredNodes;
 
 public final class BlockCable extends BlockPeripheralBase {
 
     public static boolean renderAsModem = false;
 
     public static boolean isCable(IBlockAccess world, int x, int y, int z) {
-        Block block = world.getBlock(x, y, z);
-        if (block == ComputerCraft.Blocks.cable) {
-            switch (ComputerCraft.Blocks.cable.getPeripheralType(world, x, y, z)) {
-                case Cable:
-                case WiredModemWithCable:
-                    return true;
-            }
-        }
-
-        if (ComputerCraft.Blocks.wiredModemFull != null && block == ComputerCraft.Blocks.wiredModemFull) {
-            return true;
-        }
-
-        return false;
+        return WiredNodes.isCable(world, x, y, z);
     }
 
     public BlockCable() {

@@ -6,6 +6,14 @@ import org.gradle.api.tasks.testing.Test
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 
+    // FMP-typed unit tests need the ForgeMultipart runtime classes at discovery time, so omit them when
+    // -PwithoutForgeMultipart removes that runtime. The pure version-gate tests still run.
+    if (project.hasProperty("withoutForgeMultipart")) {
+        filter {
+            excludeTestsMatching("dan200.computercraft.compat.fmp.FmpPartTest*")
+        }
+    }
+
     // The file-drop watcher has org.lwjgl:lwjgl-sdl on the test runtime classpath so that it can be
     // loaded at all; LWJGL then calls System.loadLibrary, which modern JDKs warn about. The wrappers
     // it will load do not exist here (that is the failure path the test exercises), so the warning is

@@ -13,6 +13,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.config.Configuration;
@@ -40,6 +41,7 @@ import dan200.computercraft.api.filesystem.IMount;
 import dan200.computercraft.api.filesystem.IWritableMount;
 import dan200.computercraft.api.media.IMedia;
 import dan200.computercraft.api.media.IMediaProvider;
+import dan200.computercraft.api.network.IWiredNetworkBridge;
 import dan200.computercraft.api.peripheral.IPeripheral;
 import dan200.computercraft.api.peripheral.IPeripheralDecorator;
 import dan200.computercraft.api.peripheral.IPeripheralProvider;
@@ -73,6 +75,7 @@ import dan200.computercraft.shared.peripheral.common.BlockPeripheral;
 import dan200.computercraft.shared.peripheral.diskdrive.TileDiskDrive;
 import dan200.computercraft.shared.peripheral.modem.BlockAdvancedWirelessModem;
 import dan200.computercraft.shared.peripheral.modem.BlockWiredModemFull;
+import dan200.computercraft.shared.peripheral.modem.TileCable;
 import dan200.computercraft.shared.peripheral.printer.TilePrinter;
 import dan200.computercraft.shared.peripheral.redstone.BlockRedstoneRelay;
 import dan200.computercraft.shared.peripheral.speaker.BlockSpeaker;
@@ -107,7 +110,7 @@ import io.netty.buffer.Unpooled;
     modid = ComputerCraft.MODID,
     name = ComputerCraft.MODID,
     version = Tags.VERSION,
-    dependencies = "required-after:lwjgl3ify")
+    dependencies = "required-after:lwjgl3ify;after:ForgeMultipart")
 public class ComputerCraft {
 
     public static final String MODID = "ComputerCraft";
@@ -188,6 +191,11 @@ public class ComputerCraft {
      * </p>
      */
     public static boolean peripheralGenericProviderLast = true;
+    /**
+     * Whether the optional ForgeMultipart integration (multipart cables and wired modems) is enabled when a supported
+     * ForgeMultipart (2.0.0+) is installed. Config key {@code peripheral.enableForgeMultipart}.
+     */
+    public static boolean enableForgeMultipart = true;
     public static int npc_detector_max_range = 64;
     public static int computerSpaceLimit = 1000000;
     public static int floppySpaceLimit = 125000;
@@ -379,6 +387,9 @@ public class ComputerCraft {
             + "peripheral provider (CC: Tweaked's order) instead of at ComputerCraft's registration point. Setting "
             + "this to false restores the old behaviour, where an add-on provider never sees an inventory tile.";
         peripheralGenericProviderLast = prop.getBoolean(peripheralGenericProviderLast);
+        prop = config.get("peripheral", "enableForgeMultipart", enableForgeMultipart);
+        prop.comment = "Enable ForgeMultipart integration (multipart cables and wired modems) when ForgeMultipart 2.0.0 or newer is installed.";
+        enableForgeMultipart = prop.getBoolean(enableForgeMultipart);
         config.save();
         networkEventChannel = NetworkRegistry.INSTANCE.newEventDrivenChannel("CC");
         networkEventChannel.register(new PacketHandler());
@@ -394,6 +405,7 @@ public class ComputerCraft {
         ElectricRefuelIntegration.register();
         proxy.init();
         turtleProxy.init();
+        dan200.computercraft.compat.fmp.FmpCompat.init();
     }
 
     @EventHandler
@@ -713,6 +725,14 @@ public class ComputerCraft {
             peripheral = findPeripheral(world, x, y, z, side, genericPeripheralProviders);
         }
         return decoratePeripheral(world, x, y, z, side, peripheral);
+    }
+
+    /**
+     * Reflective target for {@link dan200.computercraft.api.ComputerCraftAPI#createWiredNetworkBridge}. Implemented in
+     * {@link TileCable} because bridge lifecycle and server-thread checks belong to the wired network tiles.
+     */
+    public static IWiredNetworkBridge createWiredNetworkBridge(TileEntity a, TileEntity b) {
+        return TileCable.createWiredNetworkBridge(a, b);
     }
 
     /**

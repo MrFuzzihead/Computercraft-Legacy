@@ -53,7 +53,7 @@ public class TileWiredModemFull extends TileCable {
     }
 
     @Override
-    protected ModemState getModemState() {
+    public ModemState getModemState() {
         return this.m_state;
     }
 
@@ -118,19 +118,19 @@ public class TileWiredModemFull extends TileCable {
     }
 
     @Override
-    protected boolean canExposePeripheral() {
+    public boolean canExposePeripheral() {
         return true;
     }
 
     @Override
-    protected void collectLocalPeripherals(Map<String, IPeripheral> peripherals) {
+    public void collectLocalPeripherals(Map<String, IPeripheral> peripherals) {
         for (WiredModemLocalPeripheral peripheral : this.m_peripherals) {
             peripheral.extendMap(peripherals);
         }
     }
 
     @Override
-    protected String getLocalPeripheralNameForSide(int side) {
+    public String getLocalPeripheralNameForSide(int side) {
         return side >= 0 && side < 6 ? this.m_peripherals[side].getConnectedName() : null;
     }
 

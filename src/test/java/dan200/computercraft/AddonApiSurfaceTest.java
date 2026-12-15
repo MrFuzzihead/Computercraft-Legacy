@@ -1,6 +1,7 @@
 package dan200.computercraft;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
@@ -12,6 +13,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.World;
 
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.squiddev.cobalt.LuaState;
 
 import dan200.computercraft.api.ComputerCraftAPI;
+import dan200.computercraft.api.network.IWiredNetworkBridge;
 import dan200.computercraft.api.peripheral.IPeripheral;
 import dan200.computercraft.api.pocket.IPocketAccess;
 import dan200.computercraft.api.pocket.IPocketUpgrade;
@@ -227,6 +230,25 @@ class AddonApiSurfaceTest {
             java.util.List.class,
             Object.class);
         assertTrue(Modifier.isStatic(create.getModifiers()), "create must be static");
+    }
+
+    @Test
+    void wiredNetworkBridgesCanBeCreated() {
+        Method create = assertPublicReturning(
+            ComputerCraftAPI.class,
+            "createWiredNetworkBridge",
+            IWiredNetworkBridge.class,
+            TileEntity.class,
+            TileEntity.class);
+        assertTrue(Modifier.isStatic(create.getModifiers()), "createWiredNetworkBridge must be static");
+        // Null endpoints must short-circuit before any reflection lookup.
+        assertNull(ComputerCraftAPI.createWiredNetworkBridge(null, null));
+    }
+
+    @Test
+    void theWiredNetworkBridgeInterfaceIsImplementable() {
+        assertInterfaceMethod(IWiredNetworkBridge.class, "isValid", boolean.class);
+        assertInterfaceMethod(IWiredNetworkBridge.class, "detach", void.class);
     }
 
     @Test

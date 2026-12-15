@@ -235,6 +235,14 @@ That backport is substantial, and predates the Minecraft
     CoFH Core remain compile-only dependencies; nothing from them is copied or
     shipped, and their API classes are only resolved when those mods are loaded.
 
+ForgeMultipart 2.0.1 is an optional compile-time-only integration, unbundled. It is
+LGPL-2.1-or-later and is declared in dependencies.gradle as compileOnly for the
+isolated dan200.computercraft.compat.fmp package, plus a development/test runtime
+dependency that -PwithoutForgeMultipart omits. No ForgeMultipart source is copied
+into this project. Its transitive CodeChickenCore and unimixins artifacts and the
+Scala 2.11.5 runtime library needed by ForgeMultipart at runtime are likewise
+present only in development/test runs and are never bundled or shaded.
+
 LWJGL 3 (including lwjgl-sdl) is a compile-time dependency only. It is not
 bundled or shaded: lwjgl3ify provides it at runtime, and the mod declares
 lwjgl3ify as a required dependency. LWJGL is BSD-3-Clause.
