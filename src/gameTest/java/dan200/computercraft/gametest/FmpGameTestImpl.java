@@ -213,9 +213,12 @@ final class FmpGameTestImpl {
         check("co-located modem occupies its face slot", tile != null && tile.partMap(2) == modem);
         check("cable still occupies center slot with modem present", tile != null && tile.partMap(6) == cable);
         if (cable != null && modem != null) {
+            cable.onNeighborChanged();
             List<dan200.computercraft.shared.peripheral.modem.IWiredNode> cableNeighbors = new ArrayList<>();
             cable.getInternalNeighbors(cableNeighbors);
             check("PartCable has the co-located modem as internal neighbor", cableNeighbors.contains(modem));
+            check("cable arm connects to co-located modem", cable.canConnect(2) && cable.hasRenderArm(2));
+            check("cable bounds extend toward co-located modem", cable.getBounds().min.z == 0.0);
             List<dan200.computercraft.shared.peripheral.modem.IWiredNode> modemNeighbors = new ArrayList<>();
             modem.getInternalNeighbors(modemNeighbors);
             check("PartModem has the co-located cable as internal neighbor", modemNeighbors.contains(cable));

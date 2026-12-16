@@ -686,6 +686,33 @@ class FmpPartTest {
         }
     }
 
+    @Test
+    void coLocatedModemKeepsCableArmAndConnectionMask() {
+        BlockCable oldBlock = ComputerCraft.Blocks.cable;
+        try {
+            ComputerCraft.Blocks.cable = new BlockCable();
+            TestWorld world = new TestWorld();
+            PartCable cable = new PartCable();
+            PartModem modem = new PartModem(2);
+            world.addMultipart(0, 64, 0, cable, modem);
+            cable.onNeighborChanged();
+
+            assertTrue(cable.canConnect(2), "the co-located modem face must allow the cable to reach it");
+            assertTrue(cable.hasRenderArm(2), "the cable arm must render into the co-located modem");
+            assertEquals(0.0, cable.getBounds().min.z, 1e-9, "bounds must extend to the co-located modem face");
+            assertFalse(cable.hasRenderArm(3), "an empty opposite face must not render an arm");
+            boolean collisionExtended = false;
+            for (Cuboid6 box : cable.getCollisionBoxes()) {
+                if (box.min.z <= 1e-9) {
+                    collisionExtended = true;
+                }
+            }
+            assertTrue(collisionExtended, "collision must include the arm reaching the co-located modem");
+        } finally {
+            ComputerCraft.Blocks.cable = oldBlock;
+        }
+    }
+
     // =========================================================================
     // Generalized bridge behavior with multipart endpoints
     // =========================================================================

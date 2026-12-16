@@ -320,6 +320,12 @@ public class PartCable extends JCuboidPart implements TSlottedPart, JNormalOcclu
         TileMultipart tile = this.tile();
         if (tile != null && !this.m_destroyed) {
             for (int side = 0; side < 6; side++) {
+                if (this.hasCoLocatedModemOnSide(side)) {
+                    // The wall modem on this face is part of the cable block, not an occluder. The cable arm must
+                    // reach the modem instead of being suppressed by the modem's own occlusion box.
+                    mask |= 1 << side;
+                    continue;
+                }
                 this.m_connectionTestSide = side;
                 boolean allowed;
                 try {
@@ -428,6 +434,9 @@ public class PartCable extends JCuboidPart implements TSlottedPart, JNormalOcclu
     public boolean canConnect(int direction) {
         if (direction < 0 || direction >= 6 || !this.isConduit()) {
             return false;
+        }
+        if (this.hasCoLocatedModemOnSide(direction)) {
+            return true;
         }
         return (this.m_connectionMask & (1 << direction)) != 0;
     }
