@@ -48,7 +48,10 @@ dependencies {
     // so the watcher's failure path is what gets exercised - which is the point.
     testRuntimeOnly("org.lwjgl:lwjgl-sdl:3.4.2")
 
-    shadowImplementation("cc.tweaked:cobalt:0.9.9")
+    // Cobalt-Legacy is this project's fork of Cobalt. It publishes Java 17 bytecode, which the
+    // mod's JvmDowngrader pass rewrites to Java 8 along with our own classes; the Maven
+    // repository is JitPack (see repositories.gradle).
+    shadowImplementation("com.github.MrFuzzihead:Cobalt-Legacy:0.10.0")
     shadowImplementation("org.java-websocket:Java-WebSocket:1.5.6")
     // Java-WebSocket's logging backend, declared rather than left as its transitive. It is bundled into the
     // jar and relocated under dan200.computercraft.shadow like the other shadowed deps, and

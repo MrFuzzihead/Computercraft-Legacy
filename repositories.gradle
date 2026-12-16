@@ -1,10 +1,18 @@
 // Add any additional repositories for your dependencies here.
 
 repositories {
-    maven { url = uri("https://maven.squiddev.cc") }
-    // LWJGL3 (org.lwjgl:lwjgl-sdl, compileOnly) is published here for the 3.4.x line. lwjgl3ify
-    // brings the runtime copy; this is for the build.
-    maven { url = uri("https://maven.lwjgl.org") }
+    // Cobalt-Legacy, the project's fork of Cobalt, is published from GitHub via JitPack.
+    // Content-scoping keeps every other repository from being queried for it (and keeps
+    // JitPack from being queried for anything else).
+    //
+    // LWJGL3 artifacts (org.lwjgl:lwjgl-sdl, compileOnly) resolve from Maven Central; the old
+    // maven.lwjgl.org host no longer resolves in DNS. lwjgl3ify brings the runtime copy.
+    maven {
+        url = uri("https://jitpack.io")
+        content {
+            includeGroup("com.github.MrFuzzihead")
+        }
+    }
 }
 
 // GTNH artifacts live on the GTNH Nexus, which the convention registers after Maven Central.

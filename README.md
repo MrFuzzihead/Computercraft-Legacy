@@ -80,7 +80,8 @@ line:
 ```
 
 Java 17 is required to build; the mod itself targets Java 8 bytecode. Cobalt is
-resolved from `https://maven.squiddev.cc` (see `repositories.gradle`).
+consumed from the project's [Cobalt-Legacy](https://github.com/MrFuzzihead/Cobalt-Legacy)
+fork of Cobalt, resolved from JitPack (see `repositories.gradle`).
 
 ## License
 
@@ -98,7 +99,9 @@ with this mod:
   non-game project is not permitted, and the source of anything reused must be
   made available at no cost and remain CCPL licensed.
 - Parts of this project come from CC: Tweaked and are under the **MPL 2.0**
-  ([LICENSE-MPL-2.0](LICENSE-MPL-2.0)); the shaded runtime libraries are MIT.
+  ([LICENSE-MPL-2.0](LICENSE-MPL-2.0)); the shaded runtime libraries are MIT,
+  apart from Cobalt-Legacy's V8-derived doubles conversion code, which is
+  BSD-3-Clause ([LICENSE-Cobalt-doubles](LICENSE-Cobalt-doubles)).
 
 Read [LICENSE](LICENSE) rather than relying on this summary. Attribution,
 copyright holders and a per-component breakdown are in [NOTICE](NOTICE), and

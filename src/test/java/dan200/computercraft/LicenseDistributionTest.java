@@ -23,9 +23,10 @@ import org.junit.jupiter.api.Test;
  * The license and provenance files are duplicated from the repository root into
  * {@code src/main/resources}, so that the released jar carries them. Two
  * obligations make that necessary: CCPL section 5 requires a distribution to
- * carry the terms it is offered under, and the MIT-licensed libraries shaded
- * into the jar (Cobalt, Java-WebSocket, slf4j-api) each require their licence
- * text to travel with every copy.
+ * carry the terms it is offered under, and the third-party libraries shaded
+ * into the jar each require their license text (or texts) to travel with every
+ * copy: Cobalt-Legacy is MIT plus BSD-3-Clause, and Java-WebSocket and
+ * slf4j-api are MIT.
  *
  * <p>
  * Being a plain copy, the duplication can drift: edit a licence at the root and
