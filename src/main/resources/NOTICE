@@ -271,18 +271,25 @@ reference. It is not part of any distribution.
 3. Bundled third-party libraries
 --------------------------------
 
-The following libraries are shaded into the released jar. Cobalt,
+The following libraries are shaded into the released jar. Cobalt-Legacy is
+MIT licensed, with its V8-derived doubles conversion code under BSD-3-Clause;
 Java-WebSocket and slf4j-api are MIT licensed; the JVM Downgrader API stubs
 are under the LGPL 2.1. Each is redistributed with its license text in
-LICENSE-Cobalt, LICENSE-Java-WebSocket, LICENSE-slf4j-api and
-LICENSE-jvmdowngrader respectively.
+LICENSE-Cobalt, LICENSE-Cobalt-doubles, LICENSE-Java-WebSocket,
+LICENSE-slf4j-api and LICENSE-jvmdowngrader respectively.
 
-  Cobalt 0.9.9               MIT    LICENSE-Cobalt
-      https://github.com/cc-tweaked/Cobalt
-      A re-entrant fork of LuaJ, used as the Lua 5.1/5.2 runtime. Published
-      under the cc.tweaked Maven coordinate; earlier releases were published
-      as org.squiddev:Cobalt.
-      Copyright Luaj.org (2009-2011) and SquidDev (2015-2020).
+  Cobalt-Legacy 0.10.0       MIT + BSD-3-Clause   LICENSE-Cobalt,
+                                                    LICENSE-Cobalt-doubles
+      https://github.com/MrFuzzihead/Cobalt-Legacy
+      A fork, maintained for this project, of cc.tweaked/Cobalt
+      (https://github.com/cc-tweaked/Cobalt), itself a re-entrant fork of LuaJ.
+      Used as the Lua 5.1/5.2 runtime. Published on JitPack under the
+      com.github.MrFuzzihead:Cobalt-Legacy coordinate; earlier releases were
+      consumed as cc.tweaked:cobalt, and before that rename as
+      org.squiddev:Cobalt.
+      Copyright Luaj.org (2009-2011) and SquidDev (2015-2020). The V8-derived
+      doubles conversion code is copyright the V8 project authors (2006-2012)
+      and sir-maniac (2021), under BSD-3-Clause.
 
   Java-WebSocket 1.5.6       MIT    LICENSE-Java-WebSocket
       https://github.com/TooTallNate/Java-WebSocket
@@ -298,13 +305,15 @@ LICENSE-jvmdowngrader respectively.
       https://github.com/unimined/JvmDowngrader
       Copyright (C) 2024 William Gray ("Wagyourtail").
       Shaded by jvmDowngrader when jvmDowngraderStubsProvider = shade, as a
-      minimised set: only the stubs the downgraded bytecode actually calls
-      are copied, relocated under dan200.computercraft.shadow, so they
+      minimized set: only the stubs the downgraded bytecode actually calls
+      are copied, relocated out of the xyz.wagyourtail namespace (they ship
+      under ComputerCraft.xyz.wagyourtail.jvmdg in the packaged jar), so they
       cannot collide with an unrelocated copy supplied by another mod.
 
       The stubs re-implement Java 9+ API entry points that have no Java 8
       equivalent. Only two classes are actually packed in for this code base:
-      J_L_Record, which becomes the supertype of Cobalt's eight record classes
+      J_L_Record, which becomes the supertype of Cobalt-Legacy's seven record
+      classes
       (java.lang.Record does not exist on Java 8), and J_U_Arrays plus its
       ArraySupport helper, which back Arrays.mismatch and
       Arrays.equals(byte[],int,int,byte[],int,int) in Cobalt's LuaString
@@ -343,8 +352,8 @@ LICENSE-jvmdowngrader respectively.
 
 ComputerCraft 1.7.10 embedded LuaJ 2.0.3. This project does not. The
 previous LICENSE-luaj has therefore been removed, and replaced by
-LICENSE-Cobalt. Cobalt is itself a fork of LuaJ, which is why the LuaJ
-copyright is carried in LICENSE-Cobalt.
+LICENSE-Cobalt and LICENSE-Cobalt-doubles. Cobalt is itself a fork of LuaJ,
+which is why the LuaJ copyright is carried in LICENSE-Cobalt.
 
 
 4. Assets

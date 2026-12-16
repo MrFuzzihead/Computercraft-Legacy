@@ -25,8 +25,9 @@ import org.junit.jupiter.api.Test;
  */
 class CobaltVersionTest {
 
-    /** Matches the cobalt coordinate in dependencies.gradle, capturing just the version. */
-    private static final Pattern COBALT_DEP = Pattern.compile("cc\\.tweaked:cobalt:([0-9][^\\s\"']*)");
+    /** Matches the Cobalt coordinate in dependencies.gradle, capturing just the version. */
+    private static final Pattern COBALT_DEP = Pattern
+        .compile("(?:cc\\.tweaked:cobalt|com\\.github\\.MrFuzzihead:Cobalt-Legacy):([0-9][^\\s\"']*)");
 
     /** Matches the literal passed to {@code _COBALT_VERSION}. */
     private static final Pattern COBALT_GLOBAL = Pattern
@@ -43,20 +44,20 @@ class CobaltVersionTest {
     }
 
     @Test
-    @DisplayName("dependencies.gradle declares exactly one cc.tweaked:cobalt coordinate")
+    @DisplayName("dependencies.gradle declares exactly one Cobalt coordinate")
     void singleCobaltDependency() throws Exception {
         Matcher matcher = COBALT_DEP.matcher(read(DEPENDENCIES));
-        assertTrue(matcher.find(), "no cc.tweaked:cobalt dependency found in dependencies.gradle");
+        assertTrue(matcher.find(), "no Cobalt dependency found in dependencies.gradle");
         assertTrue(
             !matcher.find(),
-            () -> "dependencies.gradle declares more than one cobalt coordinate: " + matcher.group(1));
+            () -> "dependencies.gradle declares more than one Cobalt coordinate: " + matcher.group(1));
     }
 
     @Test
     @DisplayName("_COBALT_VERSION matches the cobalt version in dependencies.gradle")
     void versionMatchesDependency() throws Exception {
         Matcher dep = COBALT_DEP.matcher(read(DEPENDENCIES));
-        assertTrue(dep.find(), "no cc.tweaked:cobalt dependency found in dependencies.gradle");
+        assertTrue(dep.find(), "no Cobalt dependency found in dependencies.gradle");
         String declared = dep.group(1);
 
         Matcher global = COBALT_GLOBAL.matcher(read(MACHINE));

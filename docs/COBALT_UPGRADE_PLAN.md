@@ -4,12 +4,14 @@
 > Java 8 toolchain. Neither holds any more, and the steps below should not be
 > followed as written:
 >
-> - The dependency is now `shadowImplementation("cc.tweaked:cobalt:0.9.9")`.
->   The `org.squiddev:Cobalt` coordinate was renamed; 0.6.0 and 0.7.3 are not
->   the target.
+> - The dependency is now
+>   `shadowImplementation("com.github.MrFuzzihead:Cobalt-Legacy:0.10.0")`,
+>   this project's fork of Cobalt published on JitPack. The previous pin was
+>   `cc.tweaked:cobalt:0.9.9`; earlier releases used the `org.squiddev:Cobalt`
+>   coordinate. 0.6.0 and 0.7.3 are not the target.
 > - The build targets Java 8 bytecode again, via
 >   `enableModernJavaSyntax = jvmDowngrader` with `downgradeTargetVersion = 8`. The JVM
->   Downgrader constraint discussed below *does* now apply, and Cobalt 0.9.x is still usable
+>   Downgrader constraint discussed below *does* now apply, and Cobalt 0.9.x/0.10.x is still usable
 >   directly because the downgrader rewrites its records and sealed types. The old concern in
 >   this document — that the downgrader could not cope with a modern Cobalt — turned out to be
 >   wrong; what it actually cannot do is add *methods* to JDK classes that exist on Java 8 but
@@ -40,7 +42,7 @@ shadowImplementation("org.squiddev:Cobalt:0.7.3")
 Also remove the old commented-out `//shadowImplementation("org.squiddev:Cobalt:0.5.0-SNAPSHOT")` line.
 Optionally delete `libs/Cobalt-0.2.jar` from the repository.
 
-> Note: `repositories.gradle` already registers `https://maven.squiddev.cc`, so no repository changes are needed.
+> Note: `repositories.gradle` already registers `https://maven.squiddev.cc` at the time of writing, so no repository changes were needed then. The current dependency is fetched from JitPack instead.
 
 ---
 

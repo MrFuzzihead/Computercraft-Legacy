@@ -3,7 +3,7 @@
 > Follow-up to `docs/TWEAKEDCC_COVERAGE.md`.
 >
 > Target reference: **CC:Tweaked 1.120.2** (`mc-1.20.x`).
-> Local runtime: **Cobalt 0.9.9** (Lua 5.2), **Forge 1.7.10-10.13.4.1614**.
+> Local runtime: **Cobalt-Legacy 0.10.0** (Lua 5.2), **Forge 1.7.10-10.13.4.1614**.
 >
 > GTNH stack checked: **Hodgepodge**, **lwjgl3ify 3.x (SDL3)**, **GTNHLib**.
 >
@@ -108,14 +108,14 @@ Batch IDs are defined in §5. Effort: **S** < 1 day, **M** 1–3 days, **L** > 3
 | `GuiScreen` has no `handleFileDrop`. | Verified by `javap` on the Forge-patched `GuiScreen`; no file/drop method. |
 | LWJGL2 has no GLFW-style file-drop callback. | 1.7.10 client uses LWJGL2; no equivalent API. |
 
-### Cobalt 0.9.9
+### Cobalt-Legacy 0.10.0
 
 | Fact | Evidence |
 |---|---|
-| `_VERSION == "Lua 5.2"`. | Cobalt `BaseLib` sets `_VERSION` to `"Lua 5.2"`. |
-| `string.pack` / `string.unpack` exist. | Cobalt `StringLib` registers them; required by the modern `speaker` program. |
+| `_VERSION == "Lua 5.2"`. | Cobalt-Legacy `BaseLib` sets `_VERSION` to `"Lua 5.2"`. |
+| `string.pack` / `string.unpack` exist. | Cobalt-Legacy `StringLib` registers them; required by the modern `speaker` program. |
 | `dofile` is **not** installed by the local BIOS on 5.2. | Local `bios.lua` defines `dofile` only in the `_VERSION == "Lua 5.1"` branch. |
-| `table.create` and other 1.119-era Cobalt features are available. | Cobalt 0.9.9 changelog / source. |
+| `table.create` and other 1.119-era Cobalt features are available. | Cobalt-Legacy 0.10.0 source (also present in upstream Cobalt 0.9.9). |
 
 ### Et Futurum Requiem / HogUtils
 

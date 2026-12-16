@@ -196,17 +196,18 @@ See `TWEAKEDCC_COVERAGE.md` for feature coverage and `COBALT_UPGRADE_PLAN.md` fo
 | Dependency | Role |
 |---|---|
 | com.gtnewhorizons.gtnhconvention | Build plugin |
-| cc.tweaked:cobalt:0.9.9 | Lua 5.1/5.2 runtime (shadowed, MIT; published as org.squiddev:Cobalt before the rename) |
+| com.github.MrFuzzihead:Cobalt-Legacy:0.10.0 | Lua 5.1/5.2 runtime, this project's fork of Cobalt (shadowed, MIT + BSD-3-Clause for the V8-derived doubles code; published on JitPack) |
 | org.java-websocket:Java-WebSocket:1.5.6 | WebSocket client (shadowed, MIT) |
 | org.slf4j:slf4j-api:2.0.6 | Transitive of Java-WebSocket, declared explicitly so the bundled version is pinned; shadowed into the jar and relocated under `dan200.computercraft.shadow` (MIT) |
 | com.github.GTNewHorizons:NotEnoughItems | Dev-only runtime for testing |
 | com.github.GTNewHorizons:ForgeMultipart:2.0.1 | Optional compile/dev-only multipart cable and wired modem integration (**compileOnly** plus dev/test runtime unless `-PwithoutForgeMultipart`; never bundled; LGPL-2.1-or-later) |
 | org.lwjgl:lwjgl-sdl:3.4.2 | SDL3 event API for file drag-and-drop (**compileOnly**: provided at runtime by lwjgl3ify, never shipped; BSD-3-Clause) |
-| xyz.wagyourtail.jvmdowngrader:jvmdowngrader-java-api | JDK API stubs, added by the convention as `compileOnly` + `testRuntimeOnly`; the ~3 reachable stubs are shaded under `dan200.computercraft.shadow` (**LGPL-2.1**, `LICENSE-jvmdowngrader`) |
+| xyz.wagyourtail.jvmdowngrader:jvmdowngrader-java-api | JDK API stubs, added by the convention as `compileOnly` + `testRuntimeOnly`; the 3 reachable stub classes are shaded (relocated out of the `xyz.wagyourtail` namespace) (**LGPL-2.1**, `LICENSE-jvmdowngrader`) |
 | org.junit.jupiter:junit-jupiter:5.8.2 | Unit testing |
 | org.mockito:mockito-core:4.8.0 | Unit testing |
 
-Cobalt Maven repository: `https://maven.squiddev.cc` (see `repositories.gradle`).
+Cobalt is hosted on JitPack (`https://jitpack.io`) as `com.github.MrFuzzihead:Cobalt-Legacy`
+(see `repositories.gradle`).
 Shadowed dependencies must stay listed in `NOTICE` section 3, with their licence
 texts present in the repository root.
 
@@ -216,7 +217,7 @@ declared in `dependencies.gradle` — the convention pulls
 minimised set into the jar. Keep `LICENSE-jvmdowngrader` byte-identical at the root and in
 `src/main/resources`, and keep the `NOTICE` section 3 entry in step with whatever the downgrader
 actually ends up shading: the set changes when the source starts or stops using a Java 9+ API.
-`unzip -l` the shipped jar and look for `shadow/xyz/wagyourtail/jvmdg/` to see it.
+`unzip -l` the shipped jar and look for `xyz/wagyourtail/jvmdg/` entries to see it.
 
 ---
 
