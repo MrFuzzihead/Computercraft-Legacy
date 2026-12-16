@@ -74,9 +74,9 @@ dependencies {
 
     // Optional ForgeMultipart 2.0.1 compatibility (LGPL-2.1-or-later, unbundled). compileOnly keeps the FMP imports
     // isolated to the compat.fmp package. Test compilation always sees FMP; the dev/game-test runtime includes it by
-    // default so the FMP-present path is exercised, and -PwithoutForgeMultipart keeps it compile-only so absent-mode
-    // verification has no FMP runtime. CodeChickenCore and unimixins arrive transitively; Scala is needed by FMP at
-    // runtime.
+    // default so the path with ForgeMultipart present is exercised, and -PwithoutForgeMultipart keeps it compile-only
+    // so absent-mode verification has no FMP runtime. CodeChickenCore and unimixins arrive transitively; Scala is
+    // needed by FMP at runtime.
     testCompileOnly("com.github.GTNewHorizons:ForgeMultipart:2.0.1:dev")
     if (project.hasProperty("withoutForgeMultipart")) {
         compileOnly("com.github.GTNewHorizons:ForgeMultipart:2.0.1:dev")
