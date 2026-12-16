@@ -6,3 +6,18 @@ repositories {
     // brings the runtime copy; this is for the build.
     maven { url = uri("https://maven.lwjgl.org") }
 }
+
+// GTNH artifacts live on the GTNH Nexus, which the convention registers after Maven Central.
+// Restrict Maven Central to non-GTNH groups so a rate-limited response (HTTP 429) from Central
+// cannot fail resolution before Gradle reaches the GTNH repository.
+repositories.configureEach { repo ->
+    if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+        def repoUrl = repo.url != null ? repo.url.toString() : ""
+        if (repoUrl.startsWith("https://repo.maven.apache.org/maven2")) {
+            repo.content {
+                excludeGroupByRegex("com\\.github\\.GTNewHorizons.*")
+                excludeGroupByRegex("com\\.gtnewhorizons.*")
+            }
+        }
+    }
+}

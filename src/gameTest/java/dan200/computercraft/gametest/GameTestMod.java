@@ -132,6 +132,10 @@ public class GameTestMod {
                 .worldServerForDimension(0);
             failures = ServerGameTests.runAll(overworld);
             checks = ServerGameTests.checkCount();
+            failures += WiredBridgeGameTests.runAll(overworld);
+            checks += WiredBridgeGameTests.checkCount();
+            failures += MultipartGameTests.runAll(overworld);
+            checks += MultipartGameTests.checkCount();
             if (overworld != null) {
                 ComputerGameTests.prepare(overworld);
             }

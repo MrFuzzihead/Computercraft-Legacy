@@ -200,6 +200,7 @@ See `TWEAKEDCC_COVERAGE.md` for feature coverage and `COBALT_UPGRADE_PLAN.md` fo
 | org.java-websocket:Java-WebSocket:1.5.6 | WebSocket client (shadowed, MIT) |
 | org.slf4j:slf4j-api:2.0.6 | Transitive of Java-WebSocket, declared explicitly so the bundled version is pinned; shadowed into the jar and relocated under `dan200.computercraft.shadow` (MIT) |
 | com.github.GTNewHorizons:NotEnoughItems | Dev-only runtime for testing |
+| com.github.GTNewHorizons:ForgeMultipart:2.0.1 | Optional compile/dev-only multipart cable and wired modem integration (**compileOnly** plus dev/test runtime unless `-PwithoutForgeMultipart`; never bundled; LGPL-2.1-or-later) |
 | org.lwjgl:lwjgl-sdl:3.4.2 | SDL3 event API for file drag-and-drop (**compileOnly**: provided at runtime by lwjgl3ify, never shipped; BSD-3-Clause) |
 | xyz.wagyourtail.jvmdowngrader:jvmdowngrader-java-api | JDK API stubs, added by the convention as `compileOnly` + `testRuntimeOnly`; the ~3 reachable stubs are shaded under `dan200.computercraft.shadow` (**LGPL-2.1**, `LICENSE-jvmdowngrader`) |
 | org.junit.jupiter:junit-jupiter:5.8.2 | Unit testing |

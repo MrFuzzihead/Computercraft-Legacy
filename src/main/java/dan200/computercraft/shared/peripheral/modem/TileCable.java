@@ -34,6 +34,7 @@ import dan200.computercraft.api.filesystem.IMount;
 import dan200.computercraft.api.filesystem.IWritableMount;
 import dan200.computercraft.api.lua.ILuaContext;
 import dan200.computercraft.api.lua.LuaException;
+import dan200.computercraft.api.network.IWiredNetworkBridge;
 import dan200.computercraft.api.peripheral.IComputerAccess;
 import dan200.computercraft.api.peripheral.IMultiTypePeripheral;
 import dan200.computercraft.api.peripheral.IPeripheral;
@@ -46,11 +47,10 @@ import dan200.computercraft.shared.peripheral.common.PeripheralItemFactory;
 import dan200.computercraft.shared.util.IDAssigner;
 import dan200.computercraft.shared.util.PeripheralUtil;
 
-public class TileCable extends TileModemBase implements INetwork {
+public class TileCable extends TileModemBase implements INetwork, IWiredNode, IWiredModemHost {
 
     private static final IIcon[] s_modemIcons = new IIcon[8];
     private static final IIcon[] s_cableIcons = new IIcon[2];
-    private static int s_nextUniqueSearchID = 1;
     private Map<Integer, Set<IReceiver>> m_receivers = new HashMap<>();
     private Queue<TileCable.Packet> m_transmitQueue = new LinkedList<>();
     private final ModemState m_modemState = new ModemState();
@@ -60,7 +60,10 @@ public class TileCable extends TileModemBase implements INetwork {
     private final Set<TileCable.Peripheral> m_attachedPeripherals = new HashSet<>();
     private boolean m_peripheralsKnown = false;
     private boolean m_destroyed = false;
-    private int m_lastSearchID = 0;
+    /**
+     * Virtual bridge edges attached to this node. Server-thread only; never persisted.
+     */
+    private final List<TileCableBridge> m_bridges = new ArrayList<>();
 
     /**
      * The peripheral adjacent to this modem, resolved by {@link #refreshLocalPeripheral()} on the server thread.
@@ -156,7 +159,7 @@ public class TileCable extends TileModemBase implements INetwork {
      * Whether a peripheral is a wired modem. Wired modems must not be exposed as local peripherals of another modem.
      */
     public static boolean isWiredModemPeripheral(IPeripheral peripheral) {
-        return peripheral instanceof TileCable.Peripheral;
+        return peripheral instanceof IWiredModemPeripheral || peripheral instanceof TileCable.Peripheral;
     }
 
     public static IIcon getCableItemTexture(int side) {
@@ -167,7 +170,16 @@ public class TileCable extends TileModemBase implements INetwork {
         super(s_modemIcons);
     }
 
-    protected ModemState getModemState() {
+    /**
+     * Internal entry point for {@code ComputerCraft.createWiredNetworkBridge}; addons use
+     * {@link dan200.computercraft.api.ComputerCraftAPI#createWiredNetworkBridge} instead.
+     */
+    public static IWiredNetworkBridge createWiredNetworkBridge(TileEntity a, TileEntity b) {
+        return TileCableBridge.create(a, b);
+    }
+
+    @Override
+    public ModemState getModemState() {
         return this.m_modemState;
     }
 
@@ -175,6 +187,7 @@ public class TileCable extends TileModemBase implements INetwork {
     public void destroy() {
         if (!this.m_destroyed) {
             this.m_destroyed = true;
+            this.detachBridges();
             // A worker can still ask this tile for its local peripheral while the destruction task unwinds; clear the
             // cache rather than letting it report a peripheral whose block is gone.
             this.m_localPeripheral = null;
@@ -183,6 +196,133 @@ public class TileCable extends TileModemBase implements INetwork {
         }
 
         super.destroy();
+    }
+
+    @Override
+    public void onChunkUnload() {
+        super.onChunkUnload();
+        if (this.worldObj != null && !this.worldObj.isRemote) {
+            this.detachBridges();
+        }
+    }
+
+    @Override
+    public void invalidate() {
+        if (this.worldObj != null && !this.worldObj.isRemote) {
+            this.detachBridges();
+        }
+        super.invalidate();
+    }
+
+    @Override
+    public void addBridge(TileCableBridge bridge) {
+        if (!this.m_bridges.contains(bridge)) {
+            this.m_bridges.add(bridge);
+        }
+    }
+
+    @Override
+    public void removeBridge(TileCableBridge bridge) {
+        this.m_bridges.remove(bridge);
+    }
+
+    boolean isDestroyed() {
+        return this.m_destroyed;
+    }
+
+    @Override
+    public boolean isNodeDestroyed() {
+        return this.m_destroyed;
+    }
+
+    @Override
+    public World getWorld() {
+        return this.worldObj;
+    }
+
+    @Override
+    public int getX() {
+        return this.xCoord;
+    }
+
+    @Override
+    public int getY() {
+        return this.yCoord;
+    }
+
+    @Override
+    public int getZ() {
+        return this.zCoord;
+    }
+
+    @Override
+    public boolean isNodeValid() {
+        if (this.worldObj == null || this.m_destroyed || this.isInvalid()) {
+            return false;
+        }
+        if (this.yCoord < 0 || this.yCoord >= this.worldObj.getHeight()) {
+            return false;
+        }
+        return WiredNodes.isPositionLoaded(this.worldObj, this.xCoord, this.yCoord, this.zCoord);
+    }
+
+    @Override
+    public boolean isConduit() {
+        return this.worldObj != null && WiredNodes.isBlockConduit(this.worldObj, this.xCoord, this.yCoord, this.zCoord);
+    }
+
+    @Override
+    public boolean canConnect(int direction) {
+        return this.isConduit();
+    }
+
+    @Override
+    public void getBridgeNeighbors(List<IWiredNode> out) {
+        TileCableBridge.collectBridgeNeighbors(this, this.m_bridges, out);
+    }
+
+    @Override
+    public INetwork getWiredNetwork() {
+        return this;
+    }
+
+    @Override
+    public Vec3 getModemPosition(int side) {
+        int direction = side >= 0 ? side : this.getDirection();
+        int x = this.xCoord + Facing.offsetsXForSide[direction];
+        int y = this.yCoord + Facing.offsetsYForSide[direction];
+        int z = this.zCoord + Facing.offsetsZForSide[direction];
+        return Vec3.createVectorHelper(x + 0.5, y + 0.5, z + 0.5);
+    }
+
+    @Override
+    public void addAttachedModem(TileCable.Peripheral modem) {
+        synchronized (this.m_attachedPeripherals) {
+            this.m_attachedPeripherals.add(modem);
+        }
+    }
+
+    @Override
+    public void removeAttachedModem(TileCable.Peripheral modem) {
+        synchronized (this.m_attachedPeripherals) {
+            this.m_attachedPeripherals.remove(modem);
+        }
+    }
+
+    @Override
+    public Object getPeripheralTarget() {
+        return this;
+    }
+
+    /**
+     * Whether this tile is still a loaded server-side cable node that can participate in a bridge.
+     */
+    boolean isValidBridgeEndpoint() {
+        return TileCableBridge.isValidEndpoint(this);
+    }
+
+    private void detachBridges() {
+        TileCableBridge.detachAll(this.m_bridges);
     }
 
     /**
@@ -582,7 +722,8 @@ public class TileCable extends TileModemBase implements INetwork {
      * The current network-wide peripheral map. A copy is returned so callers can use it without holding the map
      * lock while peripherals attach or detach.
      */
-    Map<String, IPeripheral> getNetworkPeripherals() {
+    @Override
+    public Map<String, IPeripheral> getNetworkPeripherals() {
         synchronized (this.m_peripheralsByName) {
             return new HashMap<>(this.m_peripheralsByName);
         }
@@ -591,14 +732,16 @@ public class TileCable extends TileModemBase implements INetwork {
     /**
      * The local peripheral name a modem on the given side must not see as a remote peripheral.
      */
-    protected String getLocalPeripheralNameForSide(int side) {
+    @Override
+    public String getLocalPeripheralNameForSide(int side) {
         return this.getConnectedPeripheralName();
     }
 
     /**
      * Add this node's local peripherals to the network map.
      */
-    protected void collectLocalPeripherals(Map<String, IPeripheral> peripherals) {
+    @Override
+    public void collectLocalPeripherals(Map<String, IPeripheral> peripherals) {
         IPeripheral peripheral = this.getConnectedPeripheral();
         String name = this.getConnectedPeripheralName();
         if (peripheral != null && name != null) {
@@ -609,53 +752,31 @@ public class TileCable extends TileModemBase implements INetwork {
     /**
      * Whether this node exposes local peripherals to the wired network.
      */
-    protected boolean canExposePeripheral() {
+    @Override
+    public boolean canExposePeripheral() {
         return this.getPeripheralType() == PeripheralType.WiredModemWithCable;
     }
 
-    public void networkChanged() {
-        if (!this.worldObj.isRemote) {
-            if (!this.m_destroyed) {
-                this.searchNetwork(new TileCable.ICableVisitor() {
-
-                    @Override
-                    public void visit(TileCable modem, int distance) {
-                        synchronized (modem.m_peripheralsByName) {
-                            modem.m_peripheralsKnown = false;
-                            // The network membership changed, so every node's cached local peripheral may have moved
-                            // with it. Marked here, refreshed on each tile's next server tick.
-                            modem.m_localPeripheralDirty = true;
-                        }
-                    }
-                });
-            } else {
-                for (int dir = 0; dir < 6; dir++) {
-                    int x = this.xCoord + Facing.offsetsXForSide[dir];
-                    int y = this.yCoord + Facing.offsetsYForSide[dir];
-                    int z = this.zCoord + Facing.offsetsZForSide[dir];
-                    if (y >= 0 && y < this.worldObj.getHeight() && BlockCable.isCable(this.worldObj, x, y, z)) {
-                        TileEntity tile = this.worldObj.getTileEntity(x, y, z);
-                        if (tile != null && tile instanceof TileCable) {
-                            TileCable modem = (TileCable) tile;
-                            modem.networkChanged();
-                        }
-                    }
-                }
-            }
+    @Override
+    public void markNetworkChanged() {
+        synchronized (this.m_peripheralsByName) {
+            this.m_peripheralsKnown = false;
+            // The network membership changed, so every node's cached local peripheral may have moved with it.
+            // Marked here, refreshed on each tile's next server tick.
+            this.m_localPeripheralDirty = true;
         }
     }
 
-    private void dispatchPacket(final TileCable.Packet packet) {
-        this.searchNetwork(new TileCable.ICableVisitor() {
-
-            @Override
-            public void visit(TileCable modem, int distance) {
-                modem.receivePacket(packet, distance);
-            }
-        });
+    public void networkChanged() {
+        WiredNodes.notifyNetworkChanged(this);
     }
 
-    private void receivePacket(TileCable.Packet packet, int distanceTravelled) {
+    private void dispatchPacket(final TileCable.Packet packet) {
+        WiredNodes.dispatchPacket(this, packet);
+    }
+
+    @Override
+    public void receivePacket(WiredPacket packet, int distanceTravelled) {
         synchronized (this.m_receivers) {
             Set<IReceiver> receivers = this.m_receivers.get(packet.channel);
             if (receivers != null) {
@@ -667,33 +788,25 @@ public class TileCable extends TileModemBase implements INetwork {
     }
 
     private void findPeripherals() {
-        final Map<String, IPeripheral> newPeripheralsByName = new HashMap<>();
-        if (this.canExposePeripheral()) {
-            // Server thread only (called from updateEntity). Refreshing each node's cache here means the network map
-            // is built from this tick's world state rather than whatever each tile last happened to cache.
-            this.refreshLocalPeripheral();
-            this.searchNetwork(new TileCable.ICableVisitor() {
-
-                @Override
-                public void visit(TileCable modem, int distance) {
-                    modem.refreshLocalPeripheral();
-                    modem.collectLocalPeripherals(newPeripheralsByName);
-                }
-            });
-        }
+        Map<String, IPeripheral> newPeripheralsByName = WiredNodes.collectNetworkPeripherals(this);
 
         synchronized (this.m_peripheralsByName) {
             this.m_peripheralsByName.clear();
             this.m_peripheralsByName.putAll(newPeripheralsByName);
         }
 
+        this.onNetworkPeripheralsChanged(newPeripheralsByName);
+    }
+
+    @Override
+    public void onNetworkPeripheralsChanged(Map<String, IPeripheral> peripherals) {
         List<TileCable.Peripheral> attached;
         synchronized (this.m_attachedPeripherals) {
             attached = new ArrayList<>(this.m_attachedPeripherals);
         }
 
         for (TileCable.Peripheral peripheral : attached) {
-            peripheral.syncPeripherals(newPeripheralsByName);
+            peripheral.syncPeripherals(peripherals);
         }
     }
 
@@ -720,7 +833,8 @@ public class TileCable extends TileModemBase implements INetwork {
      * Re-resolves the peripheral this modem exposes. Server thread only: it reads block metadata, the tile entity and
      * the provider/decorator chain, and it may allocate a peripheral id from disk.
      */
-    private void refreshLocalPeripheral() {
+    @Override
+    public void refreshLocalPeripheral() {
         this.m_localPeripheralDirty = false;
 
         IPeripheral peripheral = null;
@@ -729,7 +843,9 @@ public class TileCable extends TileModemBase implements INetwork {
             int x = this.xCoord + Facing.offsetsXForSide[dir];
             int y = this.yCoord + Facing.offsetsYForSide[dir];
             int z = this.zCoord + Facing.offsetsZForSide[dir];
-            peripheral = PeripheralUtil.getPeripheral(this.worldObj, x, y, z, Facing.oppositeSide[dir]);
+            if (this.worldObj.blockExists(x, y, z)) {
+                peripheral = PeripheralUtil.getPeripheral(this.worldObj, x, y, z, Facing.oppositeSide[dir]);
+            }
         }
 
         this.m_localPeripheral = peripheral;
@@ -762,97 +878,7 @@ public class TileCable extends TileModemBase implements INetwork {
         return this.m_localPeripheral;
     }
 
-    private static void enqueue(Queue<TileCable.SearchLoc> queue, World world, int x, int y, int z,
-        int distanceTravelled) {
-        if (y >= 0 && y < world.getHeight() && BlockCable.isCable(world, x, y, z)) {
-            TileCable.SearchLoc loc = new TileCable.SearchLoc();
-            loc.world = world;
-            loc.x = x;
-            loc.y = y;
-            loc.z = z;
-            loc.distanceTravelled = distanceTravelled;
-            queue.offer(loc);
-        }
-    }
-
-    private static void visitBlock(Queue<TileCable.SearchLoc> queue, TileCable.SearchLoc location, int searchID,
-        TileCable.ICableVisitor visitor) {
-        if (location.distanceTravelled < 256) {
-            TileEntity tile = location.world.getTileEntity(location.x, location.y, location.z);
-            if (tile != null && tile instanceof TileCable) {
-                TileCable modem = (TileCable) tile;
-                if (!modem.m_destroyed && modem.m_lastSearchID != searchID) {
-                    modem.m_lastSearchID = searchID;
-                    visitor.visit(modem, location.distanceTravelled + 1);
-                    enqueue(
-                        queue,
-                        location.world,
-                        location.x,
-                        location.y + 1,
-                        location.z,
-                        location.distanceTravelled + 1);
-                    enqueue(
-                        queue,
-                        location.world,
-                        location.x,
-                        location.y - 1,
-                        location.z,
-                        location.distanceTravelled + 1);
-                    enqueue(
-                        queue,
-                        location.world,
-                        location.x,
-                        location.y,
-                        location.z + 1,
-                        location.distanceTravelled + 1);
-                    enqueue(
-                        queue,
-                        location.world,
-                        location.x,
-                        location.y,
-                        location.z - 1,
-                        location.distanceTravelled + 1);
-                    enqueue(
-                        queue,
-                        location.world,
-                        location.x + 1,
-                        location.y,
-                        location.z,
-                        location.distanceTravelled + 1);
-                    enqueue(
-                        queue,
-                        location.world,
-                        location.x - 1,
-                        location.y,
-                        location.z,
-                        location.distanceTravelled + 1);
-                }
-            }
-        }
-    }
-
-    private void searchNetwork(TileCable.ICableVisitor visitor) {
-        int searchID = ++s_nextUniqueSearchID;
-        Queue<TileCable.SearchLoc> queue = new LinkedList<>();
-        enqueue(queue, this.worldObj, this.xCoord, this.yCoord, this.zCoord, 1);
-
-        for (int visited = 0; queue.peek() != null; visited++) {
-            TileCable.SearchLoc loc = queue.remove();
-            visitBlock(queue, loc, searchID, visitor);
-        }
-    }
-
-    private interface ICableVisitor {
-
-        void visit(TileCable var1, int var2);
-    }
-
-    public class Packet {
-
-        public int channel;
-        public int replyChannel;
-        public Object payload;
-        public Object senderObject;
+    public class Packet extends WiredPacket {
 
         private Packet() {}
     }
@@ -869,9 +895,10 @@ public class TileCable extends TileModemBase implements INetwork {
      */
     public static final String[] PERIPHERAL_TYPES = { "modem", "peripheral_hub" };
 
-    protected static class Peripheral extends ModemPeripheral implements IMultiTypePeripheral, IPeripheralTargeted {
+    public static class Peripheral extends ModemPeripheral
+        implements IMultiTypePeripheral, IPeripheralTargeted, IWiredModemPeripheral {
 
-        private final TileCable m_entity;
+        private final IWiredModemHost m_host;
         private final int m_side;
         private final Map<String, TileCable.RemotePeripheralWrapper> m_peripheralWrappersByName = new HashMap<>();
 
@@ -884,9 +911,34 @@ public class TileCable extends TileModemBase implements INetwork {
         }
 
         public Peripheral(TileCable entity, int side, ModemState state) {
+            this((IWiredModemHost) entity, side, state);
+        }
+
+        private Peripheral(IWiredModemHost host, int side, ModemState state) {
             super(state);
-            this.m_entity = entity;
+            this.m_host = host;
             this.m_side = side;
+        }
+
+        /**
+         * Creates a wired modem peripheral for a non-block host such as a future multipart modem part.
+         */
+        public static Peripheral create(IWiredModemHost host) {
+            return new Peripheral(host, -1, host != null ? host.getModemState() : new ModemState());
+        }
+
+        /**
+         * Creates a wired modem peripheral for a non-block host on a specific face.
+         */
+        public static Peripheral create(IWiredModemHost host, int side) {
+            return new Peripheral(host, side, host != null ? host.getModemState() : new ModemState());
+        }
+
+        /**
+         * Creates a wired modem peripheral for a non-block host with an explicit modem state.
+         */
+        public static Peripheral create(IWiredModemHost host, int side, ModemState state) {
+            return new Peripheral(host, side, state);
         }
 
         @Override
@@ -901,23 +953,19 @@ public class TileCable extends TileModemBase implements INetwork {
 
         @Override
         protected INetwork getNetwork() {
-            return this.m_entity;
+            return this.m_host != null ? this.m_host.getWiredNetwork() : null;
         }
 
         @Override
         protected Vec3 getPosition() {
-            int direction = this.m_side >= 0 ? this.m_side : this.m_entity.getDirection();
-            int x = this.m_entity.xCoord + Facing.offsetsXForSide[direction];
-            int y = this.m_entity.yCoord + Facing.offsetsYForSide[direction];
-            int z = this.m_entity.zCoord + Facing.offsetsZForSide[direction];
-            return Vec3.createVectorHelper(x + 0.5, y + 0.5, z + 0.5);
+            return this.m_host != null ? this.m_host.getModemPosition(this.m_side) : null;
         }
 
         private String getLocalPeripheralName() {
             // No getDirection() fallback: this runs on a Computer Worker thread during attach, and the wall modem's
             // getLocalPeripheralNameForSide ignores the side anyway (the full modem always passes a real one). The old
             // fallback read block metadata off-thread and threw it away.
-            return this.m_entity.getLocalPeripheralNameForSide(this.m_side);
+            return this.m_host != null ? this.m_host.getLocalPeripheralNameForSide(this.m_side) : null;
         }
 
         private String[] getTypesRemote(String remoteName) {
@@ -953,7 +1001,7 @@ public class TileCable extends TileModemBase implements INetwork {
             }
         }
 
-        void syncPeripherals(Map<String, IPeripheral> peripherals) {
+        public void syncPeripherals(Map<String, IPeripheral> peripherals) {
             String localName = this.getLocalPeripheralName();
             synchronized (this) {
                 Iterator<Map.Entry<String, TileCable.RemotePeripheralWrapper>> it = this.m_peripheralWrappersByName
@@ -978,7 +1026,7 @@ public class TileCable extends TileModemBase implements INetwork {
                             entry.getValue(),
                             this.getComputer(),
                             entry.getKey(),
-                            this.m_entity);
+                            this.m_host);
                         this.m_peripheralWrappersByName.put(entry.getKey(), wrapper);
                         wrapper.attach();
                     }
@@ -1080,10 +1128,10 @@ public class TileCable extends TileModemBase implements INetwork {
         @Override
         public void attach(IComputerAccess computer) {
             super.attach(computer);
-            synchronized (this.m_entity.m_attachedPeripherals) {
-                this.m_entity.m_attachedPeripherals.add(this);
+            if (this.m_host != null) {
+                this.m_host.addAttachedModem(this);
+                this.syncPeripherals(this.m_host.getNetworkPeripherals());
             }
-            this.syncPeripherals(this.m_entity.getNetworkPeripherals());
         }
 
         @Override
@@ -1095,8 +1143,8 @@ public class TileCable extends TileModemBase implements INetwork {
                 this.m_peripheralWrappersByName.clear();
             }
 
-            synchronized (this.m_entity.m_attachedPeripherals) {
-                this.m_entity.m_attachedPeripherals.remove(this);
+            if (this.m_host != null) {
+                this.m_host.removeAttachedModem(this);
             }
 
             super.detach(computer);
@@ -1106,7 +1154,7 @@ public class TileCable extends TileModemBase implements INetwork {
         public boolean equals(IPeripheral other) {
             if (other instanceof TileCable.Peripheral) {
                 TileCable.Peripheral otherModem = (TileCable.Peripheral) other;
-                return otherModem.m_entity == this.m_entity;
+                return otherModem.m_host == this.m_host;
             } else {
                 return false;
             }
@@ -1114,7 +1162,7 @@ public class TileCable extends TileModemBase implements INetwork {
 
         @Override
         public Object getTarget() {
-            return this.m_entity;
+            return this.m_host != null ? this.m_host.getPeripheralTarget() : null;
         }
     }
 
@@ -1127,14 +1175,14 @@ public class TileCable extends TileModemBase implements INetwork {
         private String[] m_types;
         private String[] m_methods;
         private Map<String, Integer> m_methodMap;
-        private TileCable m_entity;
+        private IWiredModemHost m_host;
 
         public RemotePeripheralWrapper(IPeripheral peripheral, IComputerAccess computer, String name,
-            TileCable entity) {
+            IWiredModemHost host) {
             this.m_peripheral = peripheral;
             this.m_computer = computer;
             this.m_name = name;
-            this.m_entity = entity;
+            this.m_host = host;
             this.m_type = peripheral.getType();
             // A remote peripheral may declare more than one type, through IMultiTypePeripheral or through the
             // CC: Tweaked getAdditionalTypes(); the primary one stays first so getTypeRemote's first return value is
@@ -1240,29 +1288,19 @@ public class TileCable extends TileModemBase implements INetwork {
         @Override
         public Map<String, IPeripheral> getAvailablePeripherals() {
             Map<String, IPeripheral> peripherals = new HashMap<>(this.m_computer.getAvailablePeripherals());
-            peripherals.putAll(this.m_entity.getNetworkPeripherals());
+            peripherals.putAll(this.m_host.getNetworkPeripherals());
             return Collections.unmodifiableMap(peripherals);
         }
 
         @Override
         public IPeripheral getAvailablePeripheral(String name) {
-            IPeripheral peripheral = this.m_entity.getNetworkPeripherals()
+            IPeripheral peripheral = this.m_host.getNetworkPeripherals()
                 .get(name);
             if (peripheral != null) {
                 return peripheral;
             }
-            return m_computer.getAvailablePeripheral(name);
+            return this.m_computer.getAvailablePeripheral(name);
         }
     }
 
-    private static class SearchLoc {
-
-        public World world;
-        public int x;
-        public int y;
-        public int z;
-        public int distanceTravelled;
-
-        private SearchLoc() {}
-    }
 }
