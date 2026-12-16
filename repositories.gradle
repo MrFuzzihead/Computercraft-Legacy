@@ -18,6 +18,11 @@ repositories {
 // GTNH artifacts live on the GTNH Nexus, which the convention registers after Maven Central.
 // Restrict Maven Central to non-GTNH groups so a rate-limited response (HTTP 429) from Central
 // cannot fail resolution before Gradle reaches the GTNH repository.
+//
+// Likewise, confine Cobalt-Legacy to JitPack. The convention registers several well-known
+// repositories before ours (for example gregtech.overminddl1.com), and a connection timeout from
+// any of them is a hard resolution failure, not a miss that Gradle falls through from. Excluding
+// the fork group from every other Maven repository keeps those hosts out of its lookup path.
 repositories.configureEach { repo ->
     if (repo instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
         def repoUrl = repo.url != null ? repo.url.toString() : ""
@@ -25,6 +30,15 @@ repositories.configureEach { repo ->
             repo.content {
                 excludeGroupByRegex("com\\.github\\.GTNewHorizons.*")
                 excludeGroupByRegex("com\\.gtnewhorizons.*")
+            }
+        }
+        if (repoUrl.startsWith("https://jitpack.io")) {
+            repo.content {
+                includeGroup("com.github.MrFuzzihead")
+            }
+        } else {
+            repo.content {
+                excludeGroup("com.github.MrFuzzihead")
             }
         }
     }
