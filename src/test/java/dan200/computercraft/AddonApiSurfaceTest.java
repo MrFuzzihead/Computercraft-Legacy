@@ -16,6 +16,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import org.junit.jupiter.api.Test;
 import org.squiddev.cobalt.LuaState;
@@ -243,6 +244,17 @@ class AddonApiSurfaceTest {
         assertTrue(Modifier.isStatic(create.getModifiers()), "createWiredNetworkBridge must be static");
         // Null endpoints must short-circuit before any reflection lookup.
         assertNull(ComputerCraftAPI.createWiredNetworkBridge(null, null));
+
+        Method visual = assertPublicReturning(
+            ComputerCraftAPI.class,
+            "createWiredNetworkBridge",
+            IWiredNetworkBridge.class,
+            TileEntity.class,
+            TileEntity.class,
+            ForgeDirection.class,
+            ForgeDirection.class);
+        assertTrue(Modifier.isStatic(visual.getModifiers()), "visual bridge overload must be static");
+        assertNull(ComputerCraftAPI.createWiredNetworkBridge(null, null, null, null));
     }
 
     @Test

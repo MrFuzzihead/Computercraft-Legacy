@@ -18,6 +18,7 @@ import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraftforge.common.config.Configuration;
 import net.minecraftforge.common.config.Property;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -733,6 +734,15 @@ public class ComputerCraft {
      */
     public static IWiredNetworkBridge createWiredNetworkBridge(TileEntity a, TileEntity b) {
         return TileCable.createWiredNetworkBridge(a, b);
+    }
+
+    /**
+     * Reflective target for the visual-face overload of
+     * {@link dan200.computercraft.api.ComputerCraftAPI#createWiredNetworkBridge}.
+     */
+    public static IWiredNetworkBridge createWiredNetworkBridge(TileEntity a, TileEntity b,
+        ForgeDirection visibleFaceAtA, ForgeDirection visibleFaceAtB) {
+        return TileCable.createWiredNetworkBridge(a, b, visibleFaceAtA, visibleFaceAtB);
     }
 
     /**

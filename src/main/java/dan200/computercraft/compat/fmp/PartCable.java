@@ -64,6 +64,8 @@ public class PartCable extends JCuboidPart implements TSlottedPart, JNormalOcclu
     private boolean m_destroyed = false;
     /** Virtual bridge edges attached to this node. Server-thread only; never persisted. */
     private final List<TileCableBridge> m_bridges = new ArrayList<>();
+    /** Synced bitmask of faces that should render an arm toward a bridged non-cable block. */
+    private int m_visibleBridgeFaces = 0;
 
     public PartCable() {}
 
@@ -138,7 +140,18 @@ public class PartCable extends JCuboidPart implements TSlottedPart, JNormalOcclu
         if (this.hasCoLocatedModemOnSide(side)) {
             return true;
         }
+        if (this.isBridgeFaceVisible(side)) {
+            return true;
+        }
         return this.neighborIsCable(side);
+    }
+
+    /**
+     * Whether this cable should render an arm toward the given side because a bridged non-cable block was made
+     * visible there. Unlike {@link #canConnect(int)}, this never affects traversal.
+     */
+    public boolean isBridgeFaceVisible(int side) {
+        return side >= 0 && side < 6 && (this.m_visibleBridgeFaces & (1 << side)) != 0;
     }
 
     private boolean neighborIsCable(int side) {
@@ -281,6 +294,7 @@ public class PartCable extends JCuboidPart implements TSlottedPart, JNormalOcclu
             WiredNodes.notifyNetworkChanged(this);
         }
         this.m_connectionMask = 0;
+        this.m_visibleBridgeFaces = 0;
     }
 
     @Override
@@ -348,6 +362,7 @@ public class PartCable extends JCuboidPart implements TSlottedPart, JNormalOcclu
     @Override
     public void writeDesc(MCDataOutput packet) {
         packet.writeByte(this.m_connectionMask & 0x3F);
+        packet.writeByte(this.m_visibleBridgeFaces & 0x3F);
         packet.writeBoolean(this.m_label != null);
         if (this.m_label != null) {
             packet.writeString(this.m_label);
@@ -357,6 +372,7 @@ public class PartCable extends JCuboidPart implements TSlottedPart, JNormalOcclu
     @Override
     public void readDesc(MCDataInput packet) {
         this.m_connectionMask = packet.readByte() & 0x3F;
+        this.m_visibleBridgeFaces = packet.readByte() & 0x3F;
         this.m_label = packet.readBoolean() ? packet.readString() : null;
     }
 
@@ -445,12 +461,26 @@ public class PartCable extends JCuboidPart implements TSlottedPart, JNormalOcclu
     public void addBridge(TileCableBridge bridge) {
         if (!this.m_bridges.contains(bridge)) {
             this.m_bridges.add(bridge);
+            this.recomputeVisibleBridgeFaces();
         }
     }
 
     @Override
     public void removeBridge(TileCableBridge bridge) {
-        this.m_bridges.remove(bridge);
+        if (this.m_bridges.remove(bridge)) {
+            this.recomputeVisibleBridgeFaces();
+        }
+    }
+
+    private void recomputeVisibleBridgeFaces() {
+        int mask = TileCableBridge.collectVisibleFaceMask(this, this.m_bridges);
+        if (mask == this.m_visibleBridgeFaces) {
+            return;
+        }
+        this.m_visibleBridgeFaces = mask;
+        if (this.world() != null && !this.world().isRemote && this.tile() != null) {
+            this.sendDescUpdate();
+        }
     }
 
     @Override

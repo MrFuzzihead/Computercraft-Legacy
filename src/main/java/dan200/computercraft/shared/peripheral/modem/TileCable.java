@@ -66,6 +66,12 @@ public class TileCable extends TileModemBase implements INetwork, IWiredNode, IW
     private final List<TileCableBridge> m_bridges = new ArrayList<>();
 
     /**
+     * Bitmask of faces that should render a cable arm toward a bridged non-cable block. Transient: updated from
+     * attached bridges on the server and synced to clients in the tile description packet.
+     */
+    private int m_visibleBridgeFaces = 0;
+
+    /**
      * The peripheral adjacent to this modem, resolved by {@link #refreshLocalPeripheral()} on the server thread.
      *
      * <p>
@@ -178,6 +184,21 @@ public class TileCable extends TileModemBase implements INetwork, IWiredNode, IW
         return TileCableBridge.create(a, b);
     }
 
+    /**
+     * Internal entry point for the visual-face overload of {@code createWiredNetworkBridge}.
+     */
+    public static IWiredNetworkBridge createWiredNetworkBridge(TileEntity a, TileEntity b,
+        ForgeDirection visibleFaceAtA, ForgeDirection visibleFaceAtB) {
+        return TileCableBridge.create(a, b, faceToSide(visibleFaceAtA), faceToSide(visibleFaceAtB));
+    }
+
+    private static int faceToSide(ForgeDirection face) {
+        if (face == null || face == ForgeDirection.UNKNOWN) {
+            return TileCableBridge.NO_VISIBLE_FACE;
+        }
+        return face.ordinal();
+    }
+
     @Override
     public ModemState getModemState() {
         return this.m_modemState;
@@ -218,12 +239,44 @@ public class TileCable extends TileModemBase implements INetwork, IWiredNode, IW
     public void addBridge(TileCableBridge bridge) {
         if (!this.m_bridges.contains(bridge)) {
             this.m_bridges.add(bridge);
+            this.recomputeVisibleBridgeFaces();
         }
     }
 
     @Override
     public void removeBridge(TileCableBridge bridge) {
-        this.m_bridges.remove(bridge);
+        if (this.m_bridges.remove(bridge)) {
+            this.recomputeVisibleBridgeFaces();
+        }
+    }
+
+    /**
+     * Whether this cable should render an arm, extend its bounds, and orient its texture toward the given
+     * {@code Facing} side even though no physical cable block is adjacent there.
+     */
+    public boolean isBridgeFaceVisible(int side) {
+        return side >= 0 && side < 6 && (this.m_visibleBridgeFaces & (1 << side)) != 0;
+    }
+
+    private void recomputeVisibleBridgeFaces() {
+        int mask = TileCableBridge.collectVisibleFaceMask(this, this.m_bridges);
+        if (mask == this.m_visibleBridgeFaces) {
+            return;
+        }
+        this.m_visibleBridgeFaces = mask;
+        if (this.worldObj != null && !this.worldObj.isRemote) {
+            this.updateBlock();
+        }
+    }
+
+    private boolean hasCableConnection(int side) {
+        if (this.isBridgeFaceVisible(side)) {
+            return true;
+        }
+        int x = this.xCoord + Facing.offsetsXForSide[side];
+        int y = this.yCoord + Facing.offsetsYForSide[side];
+        int z = this.zCoord + Facing.offsetsZForSide[side];
+        return BlockCable.isCable(this.worldObj, x, y, z);
     }
 
     boolean isDestroyed() {
@@ -448,27 +501,27 @@ public class TileCable extends TileModemBase implements INetwork, IWiredNode, IW
         double xMax = 0.625;
         double yMax = 0.625;
         double zMax = 0.625;
-        if (BlockCable.isCable(this.worldObj, this.xCoord - 1, this.yCoord, this.zCoord)) {
+        if (this.hasCableConnection(4)) {
             xMin = 0.0;
         }
 
-        if (BlockCable.isCable(this.worldObj, this.xCoord + 1, this.yCoord, this.zCoord)) {
+        if (this.hasCableConnection(5)) {
             xMax = 1.0;
         }
 
-        if (BlockCable.isCable(this.worldObj, this.xCoord, this.yCoord - 1, this.zCoord)) {
+        if (this.hasCableConnection(0)) {
             yMin = 0.0;
         }
 
-        if (BlockCable.isCable(this.worldObj, this.xCoord, this.yCoord + 1, this.zCoord)) {
+        if (this.hasCableConnection(1)) {
             yMax = 1.0;
         }
 
-        if (BlockCable.isCable(this.worldObj, this.xCoord, this.yCoord, this.zCoord - 1)) {
+        if (this.hasCableConnection(2)) {
             zMin = 0.0;
         }
 
-        if (BlockCable.isCable(this.worldObj, this.xCoord, this.yCoord, this.zCoord + 1)) {
+        if (this.hasCableConnection(3)) {
             zMax = 1.0;
         }
 
@@ -565,6 +618,23 @@ public class TileCable extends TileModemBase implements INetwork, IWiredNode, IW
     }
 
     @Override
+    public void writeDescription(NBTTagCompound nbttagcompound) {
+        super.writeDescription(nbttagcompound);
+        nbttagcompound.setInteger("bridgeVisibleFaces", this.m_visibleBridgeFaces);
+    }
+
+    @Override
+    public void readDescription(NBTTagCompound nbttagcompound) {
+        super.readDescription(nbttagcompound);
+        int mask = nbttagcompound.hasKey("bridgeVisibleFaces") ? nbttagcompound.getInteger("bridgeVisibleFaces") & 0x3F
+            : 0;
+        if (mask != this.m_visibleBridgeFaces) {
+            this.m_visibleBridgeFaces = mask;
+            this.updateBlock();
+        }
+    }
+
+    @Override
     protected ModemPeripheral createPeripheral() {
         return new TileCable.Peripheral(this);
     }
@@ -600,8 +670,7 @@ public class TileCable extends TileModemBase implements INetwork, IWiredNode, IW
                     dir -= dir % 2;
                 }
 
-                if (BlockCable.isCable(this.worldObj, this.xCoord - 1, this.yCoord, this.zCoord)
-                    || BlockCable.isCable(this.worldObj, this.xCoord + 1, this.yCoord, this.zCoord)) {
+                if (this.hasCableConnection(4) || this.hasCableConnection(5)) {
                     if (dir != -1 && dir != 4) {
                         dir = -2;
                     } else {
@@ -609,8 +678,7 @@ public class TileCable extends TileModemBase implements INetwork, IWiredNode, IW
                     }
                 }
 
-                if (BlockCable.isCable(this.worldObj, this.xCoord, this.yCoord - 1, this.zCoord)
-                    || BlockCable.isCable(this.worldObj, this.xCoord, this.yCoord + 1, this.zCoord)) {
+                if (this.hasCableConnection(0) || this.hasCableConnection(1)) {
                     if (dir != -1 && dir != 0) {
                         dir = -2;
                     } else {
@@ -618,8 +686,7 @@ public class TileCable extends TileModemBase implements INetwork, IWiredNode, IW
                     }
                 }
 
-                if (BlockCable.isCable(this.worldObj, this.xCoord, this.yCoord, this.zCoord - 1)
-                    || BlockCable.isCable(this.worldObj, this.xCoord, this.yCoord, this.zCoord + 1)) {
+                if (this.hasCableConnection(2) || this.hasCableConnection(3)) {
                     if (dir != -1 && dir != 2) {
                         dir = -2;
                     } else {

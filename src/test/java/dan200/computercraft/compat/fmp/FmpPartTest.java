@@ -713,6 +713,47 @@ class FmpPartTest {
         }
     }
 
+    @Test
+    void bridgeVisualFacesRenderArmsAndExtendBoundsThenDetach() {
+        BlockCable oldBlock = ComputerCraft.Blocks.cable;
+        try {
+            ComputerCraft.Blocks.cable = new BlockCable();
+            TestWorld world = new TestWorld();
+            PartCable cableA = new PartCable();
+            TestMultipartTile tileA = world.addMultipart(0, 64, 0, cableA);
+            PartCable cableB = new PartCable();
+            TestMultipartTile tileB = world.addMultipart(6, 64, 0, cableB);
+
+            WiredNodes.registerLookup(new FmpNodeLookup());
+            try {
+                assertFalse(cableA.hasRenderArm(5), "no arm before the bridge exists");
+                assertEquals(0.625, cableA.getBounds().max.x, 1e-9);
+
+                IWiredNetworkBridge bridge = TileCable
+                    .createWiredNetworkBridge(tileA, tileB, ForgeDirection.EAST, ForgeDirection.WEST);
+                assertNotNull(bridge);
+                assertTrue(bridge.isValid());
+                assertTrue(cableA.isBridgeFaceVisible(5));
+                assertTrue(cableB.isBridgeFaceVisible(4));
+                assertTrue(cableA.hasRenderArm(5), "bridged east face renders an arm");
+                assertTrue(cableB.hasRenderArm(4), "bridged west face renders an arm");
+                assertEquals(1.0, cableA.getBounds().max.x, 1e-9);
+                assertEquals(0.0, cableB.getBounds().min.x, 1e-9);
+
+                bridge.detach();
+                assertFalse(cableA.isBridgeFaceVisible(5));
+                assertFalse(cableB.isBridgeFaceVisible(4));
+                assertFalse(cableA.hasRenderArm(5));
+                assertEquals(0.625, cableA.getBounds().max.x, 1e-9);
+                assertEquals(0.375, cableB.getBounds().min.x, 1e-9);
+            } finally {
+                WiredNodes.clearLookup();
+            }
+        } finally {
+            ComputerCraft.Blocks.cable = oldBlock;
+        }
+    }
+
     // =========================================================================
     // Generalized bridge behavior with multipart endpoints
     // =========================================================================
