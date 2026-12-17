@@ -115,7 +115,7 @@ public abstract class TileModemBase extends TilePeripheralBase {
     }
 
     @Override
-    public final void readDescription(NBTTagCompound nbttagcompound) {
+    public void readDescription(NBTTagCompound nbttagcompound) {
         super.readDescription(nbttagcompound);
         this.updateBlock();
     }

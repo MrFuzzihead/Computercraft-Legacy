@@ -55,6 +55,7 @@ import dan200.computercraft.shared.peripheral.common.BlockPeripheral;
 import dan200.computercraft.shared.peripheral.common.ItemCable;
 import dan200.computercraft.shared.peripheral.common.ItemPeripheral;
 import dan200.computercraft.shared.peripheral.diskdrive.TileDiskDrive;
+import dan200.computercraft.shared.peripheral.modem.TileCable;
 import dan200.computercraft.shared.peripheral.monitor.TileMonitor;
 import dan200.computercraft.shared.peripheral.printer.TilePrinter;
 import dan200.computercraft.shared.pocket.items.ItemPocketComputer;
@@ -285,37 +286,37 @@ public class ComputerCraftProxyClient extends ComputerCraftProxyCommon {
                         modemDir = -1;
                     }
 
-                    if (BlockCable.isCable(world, x, y - 1, z) || modemDir == 0) {
+                    if (this.hasCableArm(world, x, y, z, 0) || modemDir == 0) {
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks
                             .setRenderBounds(0.375, 0.0, 0.375, 0.625, 0.375, 0.625);
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks.renderStandardBlock(block, x, y, z);
                     }
 
-                    if (BlockCable.isCable(world, x, y + 1, z) || modemDir == 1) {
+                    if (this.hasCableArm(world, x, y, z, 1) || modemDir == 1) {
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks
                             .setRenderBounds(0.375, 0.625, 0.375, 0.625, 1.0, 0.625);
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks.renderStandardBlock(block, x, y, z);
                     }
 
-                    if (BlockCable.isCable(world, x, y, z - 1) || modemDir == 2) {
+                    if (this.hasCableArm(world, x, y, z, 2) || modemDir == 2) {
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks
                             .setRenderBounds(0.375, 0.375, 0.0, 0.625, 0.625, 0.375);
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks.renderStandardBlock(block, x, y, z);
                     }
 
-                    if (BlockCable.isCable(world, x, y, z + 1) || modemDir == 3) {
+                    if (this.hasCableArm(world, x, y, z, 3) || modemDir == 3) {
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks
                             .setRenderBounds(0.375, 0.375, 0.625, 0.625, 0.625, 1.0);
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks.renderStandardBlock(block, x, y, z);
                     }
 
-                    if (BlockCable.isCable(world, x - 1, y, z) || modemDir == 4) {
+                    if (this.hasCableArm(world, x, y, z, 4) || modemDir == 4) {
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks
                             .setRenderBounds(0.0, 0.375, 0.375, 0.375, 0.625, 0.625);
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks.renderStandardBlock(block, x, y, z);
                     }
 
-                    if (BlockCable.isCable(world, x + 1, y, z) || modemDir == 5) {
+                    if (this.hasCableArm(world, x, y, z, 5) || modemDir == 5) {
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks
                             .setRenderBounds(0.625, 0.375, 0.375, 1.0, 0.625, 0.625);
                         ComputerCraftProxyClient.this.m_fixedRenderBlocks.renderStandardBlock(block, x, y, z);
@@ -336,6 +337,21 @@ public class ComputerCraftProxyClient extends ComputerCraftProxyCommon {
 
                 return true;
             }
+        }
+
+        /**
+         * Whether a cable arm should be drawn from the current block toward the given side: either a cable conduit is
+         * physically adjacent, or the current cable tile has a synced visual bridge face pointing that way.
+         */
+        private boolean hasCableArm(IBlockAccess world, int x, int y, int z, int side) {
+            int nx = x + net.minecraft.util.Facing.offsetsXForSide[side];
+            int ny = y + net.minecraft.util.Facing.offsetsYForSide[side];
+            int nz = z + net.minecraft.util.Facing.offsetsZForSide[side];
+            if (BlockCable.isCable(world, nx, ny, nz)) {
+                return true;
+            }
+            TileEntity tile = world.getTileEntity(x, y, z);
+            return tile instanceof TileCable && ((TileCable) tile).isBridgeFaceVisible(side);
         }
 
         public void renderInventoryBlock(Block block, int damage, int modelID, RenderBlocks renderblocks) {

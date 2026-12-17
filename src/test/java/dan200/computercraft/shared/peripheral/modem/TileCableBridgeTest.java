@@ -18,9 +18,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.IIcon;
 import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -117,6 +121,110 @@ class TileCableBridgeTest {
         assertNull(TileCable.createWiredNetworkBridge(validA, unloaded), "unloaded chunk must be rejected");
 
         assertTrue(bridges(validA).isEmpty(), "rejected creation must not attach anything to the other endpoint");
+    }
+
+    @Test
+    void createRejectsInvalidVisualFaces() throws Exception {
+        TestWorld worldA = new TestWorld(cableBlock);
+        TestWorld worldB = new TestWorld(cableBlock);
+        TileCable a = worldA.addTile(0, 64, 0, CABLE_METADATA);
+        TileCable b = worldB.addTile(100, 64, 0, CABLE_METADATA);
+
+        assertNull(TileCableBridge.create(a, b, 6, -1), "side 6 is not a face");
+        assertNull(TileCableBridge.create(a, b, -2, -1), "negative face other than -1 is invalid");
+        assertNull(TileCableBridge.create(a, b, 0, 7), "either endpoint face is validated");
+        assertTrue(bridges(a).isEmpty());
+        assertTrue(bridges(b).isEmpty());
+    }
+
+    @Test
+    void visualFaceExtendsBoundsOrientationAndClientSyncUntilDetach() throws Exception {
+        TestWorld worldA = new TestWorld(cableBlock);
+        TestWorld worldB = new TestWorld(cableBlock);
+        TileCable a = worldA.addTile(0, 64, 0, CABLE_METADATA);
+        TileCable b = worldB.addTile(100, 64, 0, CABLE_METADATA);
+
+        Field iconsField = TileCable.class.getDeclaredField("s_cableIcons");
+        iconsField.setAccessible(true);
+        IIcon[] icons = (IIcon[]) iconsField.get(null);
+        IIcon oldSide = icons[0];
+        IIcon oldCore = icons[1];
+        icons[0] = mock(IIcon.class, "cableSide");
+        icons[1] = mock(IIcon.class, "cableCore");
+        try {
+            // Before attach: no arm, center bounds, and a side icon rather than an oriented core icon.
+            assertFalse(a.isBridgeFaceVisible(5));
+            assertFalse(a.isBridgeFaceVisible(4));
+            AxisAlignedBB before = a.getCableBounds();
+            assertEquals(0.625, before.maxX, 1e-9);
+            assertEquals(0.375, before.minX, 1e-9);
+            assertSame(icons[0], a.getTexture(5));
+
+            IWiredNetworkBridge bridge = TileCable
+                .createWiredNetworkBridge(a, b, ForgeDirection.EAST, ForgeDirection.WEST);
+            assertNotNull(bridge);
+            assertTrue(a.isBridgeFaceVisible(5), "A's visible arm points east");
+            assertTrue(b.isBridgeFaceVisible(4), "B's visible arm points west");
+            assertFalse(a.isBridgeFaceVisible(4));
+            assertEquals(1.0, a.getCableBounds().maxX, 1e-9, "bounds include the bridged east arm");
+            assertEquals(0.375, a.getCableBounds().minX, 1e-9, "the opposite side stays unextended");
+            assertSame(icons[1], a.getTexture(5), "texture orientation uses the bridged axis");
+
+            // Description round-trip is how the server sends the visual mask to the client.
+            NBTTagCompound tag = new NBTTagCompound();
+            a.writeDescription(tag);
+            assertEquals(
+                1 << 5,
+                tag.getInteger("bridgeVisibleFaces"),
+                "description packet carries the visible-face mask");
+            TileCable clientA = new TileCable();
+            clientA.setWorldObj(worldA.world);
+            clientA.xCoord = 0;
+            clientA.yCoord = 64;
+            clientA.zCoord = 0;
+            clientA.readDescription(tag);
+            assertTrue(clientA.isBridgeFaceVisible(5), "client mask is restored from the packet");
+            assertEquals(1.0, clientA.getCableBounds().maxX, 1e-9);
+            assertSame(icons[1], clientA.getTexture(5));
+
+            bridge.detach();
+            assertFalse(a.isBridgeFaceVisible(5));
+            assertFalse(b.isBridgeFaceVisible(4));
+            assertEquals(0.625, a.getCableBounds().maxX, 1e-9, "detach restores center bounds");
+            assertSame(icons[0], a.getTexture(5), "detach restores the default texture orientation");
+
+            NBTTagCompound cleared = new NBTTagCompound();
+            a.writeDescription(cleared);
+            assertEquals(0, cleared.getInteger("bridgeVisibleFaces"));
+        } finally {
+            icons[0] = oldSide;
+            icons[1] = oldCore;
+        }
+    }
+
+    @Test
+    void multipleBridgesSharingAFaceKeepTheArmUntilTheLastDetach() {
+        TestWorld worldA = new TestWorld(cableBlock);
+        TestWorld worldB = new TestWorld(cableBlock);
+        TestWorld worldC = new TestWorld(cableBlock);
+        TileCable a = worldA.addTile(0, 64, 0, CABLE_METADATA);
+        TileCable b = worldB.addTile(100, 64, 0, CABLE_METADATA);
+        TileCable c = worldC.addTile(200, 64, 0, CABLE_METADATA);
+
+        IWiredNetworkBridge first = TileCable.createWiredNetworkBridge(a, b, ForgeDirection.UP, null);
+        IWiredNetworkBridge second = TileCable.createWiredNetworkBridge(a, c, ForgeDirection.UP, null);
+        assertNotNull(first);
+        assertNotNull(second);
+        assertTrue(a.isBridgeFaceVisible(1));
+        assertEquals(1.0, a.getCableBounds().maxY, 1e-9);
+
+        first.detach();
+        assertTrue(a.isBridgeFaceVisible(1), "the second bridge still draws the shared face");
+        assertEquals(1.0, a.getCableBounds().maxY, 1e-9);
+
+        second.detach();
+        assertFalse(a.isBridgeFaceVisible(1));
+        assertEquals(0.625, a.getCableBounds().maxY, 1e-9);
     }
 
     // =========================================================================

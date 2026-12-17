@@ -4,6 +4,7 @@ import java.lang.reflect.Method;
 
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import dan200.computercraft.api.filesystem.IMount;
 import dan200.computercraft.api.filesystem.IWritableMount;
@@ -39,6 +40,7 @@ public final class ComputerCraftAPI {
     private static Method computerCraft_getPeripheralAt = null;
     private static Method computerCraft_registerPeripheralDecorator = null;
     private static Method computerCraft_createWiredNetworkBridge = null;
+    private static Method computerCraft_createWiredNetworkBridgeWithFaces = null;
 
     public static boolean isInstalled() {
         findCC();
@@ -284,6 +286,50 @@ public final class ComputerCraftAPI {
     }
 
     /**
+     * Creates a virtual wired-network edge with optional visual arms at each endpoint.
+     *
+     * <p>
+     * This is the visual-connection variant of {@link #createWiredNetworkBridge(TileEntity, TileEntity)}. The faces
+     * only make the endpoint cables render an arm, extend their bounds, and orient their texture as if a cable
+     * continued in that direction; they do not add a physical network edge in that direction or change traversal.
+     * Use it when an add-on joins two cables through a non-cable block (for example a tunnel or a door) and wants the
+     * cable to appear connected to that block. The endpoint tiles are still the cable nodes themselves.
+     * </p>
+     *
+     * <p>
+     * Each face is a {@code Facing}/ForgeDirection side (0-5) pointing from the endpoint cable toward the block it
+     * should visually connect to. Passing {@code null} or {@link ForgeDirection#UNKNOWN} means no visible arm on that
+     * endpoint, matching the behavior of the two-argument overload. The visual mask is transient, synced to clients
+     * with the cable tile's description packet, and cleared automatically when the bridge detaches or either endpoint
+     * unloads or invalidates.
+     * </p>
+     *
+     * @param a              first endpoint cable tile
+     * @param b              second endpoint cable tile
+     * @param visibleFaceAtA face at {@code a} toward the block it should visually connect to, or null/UNKNOWN for none
+     * @param visibleFaceAtB face at {@code b} toward the block it should visually connect to, or null/UNKNOWN for none
+     * @return a bridge handle, or {@code null} if the endpoints are invalid
+     */
+    public static IWiredNetworkBridge createWiredNetworkBridge(TileEntity a, TileEntity b,
+        ForgeDirection visibleFaceAtA, ForgeDirection visibleFaceAtB) {
+        if (a == null || b == null) {
+            return null;
+        }
+        findCC();
+        if (computerCraft_createWiredNetworkBridgeWithFaces != null) {
+            try {
+                return (IWiredNetworkBridge) computerCraft_createWiredNetworkBridgeWithFaces.invoke(
+                    null,
+                    a,
+                    b,
+                    visibleFaceAtA == null ? ForgeDirection.UNKNOWN : visibleFaceAtA,
+                    visibleFaceAtB == null ? ForgeDirection.UNKNOWN : visibleFaceAtB);
+            } catch (Exception var5) {}
+        }
+        return null;
+    }
+
+    /**
      * Registers a decorator, which may wrap a peripheral ComputerCraft has already resolved.
      *
      * <p>
@@ -362,6 +408,9 @@ public final class ComputerCraftAPI {
                 computerCraft_createWiredNetworkBridge = findCCMethod(
                     "createWiredNetworkBridge",
                     new Class[] { TileEntity.class, TileEntity.class });
+                computerCraft_createWiredNetworkBridgeWithFaces = findCCMethod(
+                    "createWiredNetworkBridge",
+                    new Class[] { TileEntity.class, TileEntity.class, ForgeDirection.class, ForgeDirection.class });
             } catch (Exception var4) {
                 // Do not reference ComputerCraft.logger here: this lookup also runs when the mod is absent.
                 org.apache.logging.log4j.LogManager.getLogger("ComputerCraftAPI")
