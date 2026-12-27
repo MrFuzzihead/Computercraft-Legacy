@@ -9,5 +9,13 @@ on:
 
 jobs:
   build-and-test:
+    # The reusable workflow's linkage-check job needs these write scopes, and a called workflow
+    # can only downgrade permissions granted by the caller. This repo's default token is read-only,
+    # so grant them explicitly here; without this GitHub fails the run at startup with no jobs.
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+      statuses: write
     uses: GTNewHorizons/GTNH-Actions-Workflows/.github/workflows/build-and-test.yml@master
     secrets: inherit
