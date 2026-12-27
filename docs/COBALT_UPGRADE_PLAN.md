@@ -5,13 +5,13 @@
 > followed as written:
 >
 > - The dependency is now
->   `shadowImplementation("com.github.MrFuzzihead:Cobalt-Legacy:0.10.0")`,
+>   `shadowImplementation("com.github.MrFuzzihead:Cobalt-Legacy:0.11.0")`,
 >   this project's fork of Cobalt published on JitPack. The previous pin was
 >   `cc.tweaked:cobalt:0.9.9`; earlier releases used the `org.squiddev:Cobalt`
 >   coordinate. 0.6.0 and 0.7.3 are not the target.
 > - The build targets Java 8 bytecode again, via
 >   `enableModernJavaSyntax = jvmDowngrader` with `downgradeTargetVersion = 8`. The JVM
->   Downgrader constraint discussed below *does* now apply, and Cobalt 0.9.x/0.10.x is still usable
+>   Downgrader constraint discussed below *does* now apply, and Cobalt 0.9.x through 0.11.x is still usable
 >   directly because the downgrader rewrites its records and sealed types. The old concern in
 >   this document — that the downgrader could not cope with a modern Cobalt — turned out to be
 >   wrong; what it actually cannot do is add *methods* to JDK classes that exist on Java 8 but
