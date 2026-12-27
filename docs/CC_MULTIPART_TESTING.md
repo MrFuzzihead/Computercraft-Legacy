@@ -1,6 +1,6 @@
 # Testing ForgeMultipart Cable Compatibility
 
-The optional ForgeMultipart 2.0.1 integration adds multipart cable and wired-modem parts through the isolated
+The optional ForgeMultipart 2.0.3 integration adds multipart cable and wired-modem parts through the isolated
 `dan200.computercraft.compat.fmp` package. Block cables remain supported, and existing `CC-Cable` blocks convert lazily
 when an FMP part is placed against or into their block space.
 
@@ -14,12 +14,12 @@ when an FMP part is placed against or into their block space.
 ./gradlew check --console=plain
 ```
 
-`dependencies.gradle` includes `com.github.GTNewHorizons:ForgeMultipart:2.0.1:dev` on the compile classpath and, by
+`dependencies.gradle` includes `com.github.GTNewHorizons:ForgeMultipart:2.0.3:dev` on the compile classpath and, by
 default, on the dev/test runtime with its CodeChickenCore and Scala runtime dependencies. The server boot log should
 contain:
 
 ```
-[ComputerCraft] ForgeMultipart integration enabled (ForgeMultipart 2.0.1).
+[ComputerCraft] ForgeMultipart integration enabled (ForgeMultipart 2.0.3).
 ```
 
 New coverage:
@@ -71,7 +71,7 @@ geometry, occlusion, bounds, and collision boxes are covered headlessly/in-game 
 
 ## Manual checks in game
 
-1. Install ComputerCraft with ForgeMultipart 2.0.1 in a 1.7.10 pack and confirm the server/client log reports the
+1. Install ComputerCraft with ForgeMultipart 2.0.3 in a 1.7.10 pack and confirm the server/client log reports the
    integration enabled. Set `peripheral.enableForgeMultipart=false` in `ComputerCraft.cfg` and confirm block cables
    remaining functional without the integration log line.
 2. Place cable items to create multipart cables, including next to an existing block cable; confirm arms, bounds,

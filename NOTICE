@@ -235,7 +235,7 @@ That backport is substantial, and predates the Minecraft
     CoFH Core remain compile-only dependencies; nothing from them is copied or
     shipped, and their API classes are only resolved when those mods are loaded.
 
-ForgeMultipart 2.0.1 is an optional compile-time-only integration, unbundled. It is
+ForgeMultipart 2.0.3 is an optional compile-time-only integration, unbundled. It is
 LGPL-2.1-or-later and is declared in dependencies.gradle as compileOnly for the
 isolated dan200.computercraft.compat.fmp package, plus a development/test runtime
 dependency that -PwithoutForgeMultipart omits. No ForgeMultipart source is copied
@@ -278,7 +278,7 @@ are under the LGPL 2.1. Each is redistributed with its license text in
 LICENSE-Cobalt, LICENSE-Cobalt-doubles, LICENSE-Java-WebSocket,
 LICENSE-slf4j-api and LICENSE-jvmdowngrader respectively.
 
-  Cobalt-Legacy 0.10.0       MIT + BSD-3-Clause   LICENSE-Cobalt,
+  Cobalt-Legacy 0.11.0       MIT + BSD-3-Clause   LICENSE-Cobalt,
                                                     LICENSE-Cobalt-doubles
       https://github.com/MrFuzzihead/Cobalt-Legacy
       A fork, maintained for this project, of cc.tweaked/Cobalt

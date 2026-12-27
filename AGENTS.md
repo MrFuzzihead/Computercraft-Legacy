@@ -196,11 +196,12 @@ See `TWEAKEDCC_COVERAGE.md` for feature coverage and `COBALT_UPGRADE_PLAN.md` fo
 | Dependency | Role |
 |---|---|
 | com.gtnewhorizons.gtnhconvention | Build plugin |
-| com.github.MrFuzzihead:Cobalt-Legacy:0.10.0 | Lua 5.1/5.2 runtime, this project's fork of Cobalt (shadowed, MIT + BSD-3-Clause for the V8-derived doubles code; published on JitPack) |
+| com.github.MrFuzzihead:Cobalt-Legacy:0.11.0 | Lua 5.1/5.2 runtime, this project's fork of Cobalt (shadowed, MIT + BSD-3-Clause for the V8-derived doubles code; published on JitPack) |
 | org.java-websocket:Java-WebSocket:1.5.6 | WebSocket client (shadowed, MIT) |
 | org.slf4j:slf4j-api:2.0.6 | Transitive of Java-WebSocket, declared explicitly so the bundled version is pinned; shadowed into the jar and relocated under `dan200.computercraft.shadow` (MIT) |
-| com.github.GTNewHorizons:NotEnoughItems | Dev-only runtime for testing |
-| com.github.GTNewHorizons:ForgeMultipart:2.0.1 | Optional compile/dev-only multipart cable and wired modem integration (**compileOnly** plus dev/test runtime unless `-PwithoutForgeMultipart`; never bundled; LGPL-2.1-or-later) |
+| com.github.GTNewHorizons:NotEnoughItems:2.9.39-GTNH | Dev-only runtime for testing (requires GTNHLib 0.12.12+) |
+| com.github.GTNewHorizons:GTNHLib:0.12.27 | Dev-only runtime pinned above GTNHGradle 2.0.37's 0.11.48 default because NEI 2.9.23+ requires >= 0.12.12; never bundled |
+| com.github.GTNewHorizons:ForgeMultipart:2.0.3 | Optional compile/dev-only multipart cable and wired modem integration (**compileOnly** plus dev/test runtime unless `-PwithoutForgeMultipart`; never bundled; LGPL-2.1-or-later) |
 | org.lwjgl:lwjgl-sdl:3.4.2 | SDL3 event API for file drag-and-drop (**compileOnly**: provided at runtime by lwjgl3ify, never shipped; BSD-3-Clause) |
 | xyz.wagyourtail.jvmdowngrader:jvmdowngrader-java-api | JDK API stubs, added by the convention as `compileOnly` + `testRuntimeOnly`; the 3 reachable stub classes are shaded (relocated out of the `xyz.wagyourtail` namespace) (**LGPL-2.1**, `LICENSE-jvmdowngrader`) |
 | org.junit.jupiter:junit-jupiter:5.8.2 | Unit testing |

@@ -43,7 +43,7 @@ dependencies {
     // mod bytecode to org/lwjglx/ (so legacy LWJGL2 calls hit its shims), which would send our LWJGL3
     // classes into a namespace that has no SDL. The annotation opts a class out of that. Version is
     // irrelevant beyond "has the annotation"; bump together with the runtime.
-    compileOnly("com.github.GTNewHorizons:lwjgl3ify:3.1.0:api")
+    compileOnly("com.github.GTNewHorizons:lwjgl3ify:3.1.3:api")
     // Present at test runtime so the drop watcher can be loaded at all. There are no natives here,
     // so the watcher's failure path is what gets exercised - which is the point.
     testRuntimeOnly("org.lwjgl:lwjgl-sdl:3.4.2")
@@ -51,7 +51,7 @@ dependencies {
     // Cobalt-Legacy is this project's fork of Cobalt. It publishes Java 17 bytecode, which the
     // mod's JvmDowngrader pass rewrites to Java 8 along with our own classes; the Maven
     // repository is JitPack (see repositories.gradle).
-    shadowImplementation("com.github.MrFuzzihead:Cobalt-Legacy:0.10.0")
+    shadowImplementation("com.github.MrFuzzihead:Cobalt-Legacy:0.11.0")
     shadowImplementation("org.java-websocket:Java-WebSocket:1.5.6")
     // Java-WebSocket's logging backend, declared rather than left as its transitive. It is bundled into the
     // jar and relocated under dan200.computercraft.shadow like the other shadowed deps, and
@@ -73,20 +73,25 @@ dependencies {
     compileOnly(cnpc)
     testImplementation(cnpc)
 
-    runtimeOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughItems:2.9.1-GTNH:dev")
+    runtimeOnlyNonPublishable("com.github.GTNewHorizons:NotEnoughItems:2.9.39-GTNH:dev")
+    // NEI 2.9.23+ requires GTNHLib 0.12.12 or newer at mod load, but GTNHGradle 2.0.37 still
+    // pins java17Dependencies to GTNHLib 0.11.48 (and NEI's own metadata only contributes a
+    // 0.11.48 constraint). Pin the dev runtime so runServer25 and gameTestServer boot with NEI
+    // present; this is dev/test-only and is never bundled or published.
+    runtimeOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:0.12.27")
 
-    // Optional ForgeMultipart 2.0.1 compatibility (LGPL-2.1-or-later, unbundled). compileOnly keeps the FMP imports
+    // Optional ForgeMultipart 2.0.3 compatibility (LGPL-2.1-or-later, unbundled). compileOnly keeps the FMP imports
     // isolated to the compat.fmp package. Test compilation always sees FMP; the dev/game-test runtime includes it by
     // default so the path with ForgeMultipart present is exercised, and -PwithoutForgeMultipart keeps it compile-only
     // so absent-mode verification has no FMP runtime. CodeChickenCore and unimixins arrive transitively; Scala is
     // needed by FMP at runtime.
-    testCompileOnly("com.github.GTNewHorizons:ForgeMultipart:2.0.1:dev")
+    testCompileOnly("com.github.GTNewHorizons:ForgeMultipart:2.0.3:dev")
     if (project.hasProperty("withoutForgeMultipart")) {
-        compileOnly("com.github.GTNewHorizons:ForgeMultipart:2.0.1:dev")
+        compileOnly("com.github.GTNewHorizons:ForgeMultipart:2.0.3:dev")
     } else {
-        devOnlyNonPublishable("com.github.GTNewHorizons:ForgeMultipart:2.0.1:dev")
+        devOnlyNonPublishable("com.github.GTNewHorizons:ForgeMultipart:2.0.3:dev")
         runtimeOnlyNonPublishable("org.scala-lang:scala-library:2.11.5")
-        testRuntimeOnly("com.github.GTNewHorizons:ForgeMultipart:2.0.1:dev")
+        testRuntimeOnly("com.github.GTNewHorizons:ForgeMultipart:2.0.3:dev")
         testRuntimeOnly("org.scala-lang:scala-library:2.11.5")
     }
 
