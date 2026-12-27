@@ -1,0 +1,245 @@
+local tArgs = { ... }
+
+if #tArgs ~= 1 then
+    print( "Usage: less <path>" )
+    return
+end
+
+local sPath = shell.resolve( tArgs[1] )
+if not fs.exists( sPath ) then
+    printError( "No such file: " .. tArgs[1] )
+    return
+elseif fs.isDir( sPath ) then
+    printError( "Cannot read a directory: " .. tArgs[1] )
+    return
+end
+
+local hFile, sOpenError = fs.open( sPath, "r" )
+if not hFile then
+    printError( "Could not open " .. tArgs[1] .. ( sOpenError and ( ": " .. sOpenError ) or "" ) )
+    return
+end
+
+local sContents = hFile.readAll()
+hFile.close()
+if type( sContents ) ~= "string" then
+    printError( "Could not read " .. tArgs[1] )
+    return
+end
+
+-- Normalise line endings before wrapping so CRLF files do not show stray carriage returns.
+sContents = sContents:gsub( "\r\n", "\n" ):gsub( "\r", "\n" )
+if sContents == "" then
+    return
+end
+
+local function split_lines( sText )
+    local tLines = {}
+    local nStart = 1
+    local nLength = #sText
+
+    while true do
+        local nNewline = sText:find( "\n", nStart, true )
+        if nNewline == nil then
+            if nStart <= nLength then
+                tLines[#tLines + 1] = sText:sub( nStart )
+            end
+            break
+        end
+
+        tLines[#tLines + 1] = sText:sub( nStart, nNewline - 1 )
+        nStart = nNewline + 1
+    end
+
+    if #tLines == 0 then
+        tLines[1] = ""
+    end
+    return tLines
+end
+
+local function expand_tabs( sLine )
+    if not sLine:find( "\t", 1, true ) then
+        return sLine
+    end
+
+    local tOut = {}
+    local nColumn = 0
+    for i = 1, #sLine do
+        local sChar = sLine:sub( i, i )
+        if sChar == "\t" then
+            local nSpaces = 4 - ( nColumn % 4 )
+            tOut[#tOut + 1] = string.rep( " ", nSpaces )
+            nColumn = nColumn + nSpaces
+        else
+            tOut[#tOut + 1] = sChar
+            nColumn = nColumn + 1
+        end
+    end
+    return table.concat( tOut )
+end
+
+local function wrap_lines( tSourceLines, nWidth )
+    nWidth = math.max( nWidth, 1 )
+    local tWrapped = {}
+
+    for _, sLine in ipairs( tSourceLines ) do
+        sLine = expand_tabs( sLine )
+        if #sLine == 0 then
+            tWrapped[#tWrapped + 1] = ""
+        else
+            local nPos = 1
+            while nPos <= #sLine do
+                tWrapped[#tWrapped + 1] = sLine:sub( nPos, nPos + nWidth - 1 )
+                nPos = nPos + nWidth
+            end
+        end
+    end
+
+    return tWrapped
+end
+
+local function pad_line( sLine, nWidth )
+    if #sLine >= nWidth then
+        return sLine:sub( 1, nWidth )
+    end
+    return sLine .. string.rep( " ", nWidth - #sLine )
+end
+
+local tSourceLines = split_lines( sContents )
+local nWidth, nHeight = term.getSize()
+local tLines = wrap_lines( tSourceLines, nWidth )
+local nTotal = #tLines
+local nContentHeight = math.max( nHeight - 1, 0 )
+
+-- A file that fits above the status row is just printed, the same way a shell command would print it.
+if nContentHeight > 0 and nTotal <= nContentHeight then
+    for i = 1, nTotal do
+        print( tLines[i] )
+    end
+    return
+end
+
+local sName = fs.getName( sPath )
+if sName == "" then
+    sName = sPath
+end
+
+local nOffset = 0
+local bOldBlink = term.getCursorBlink()
+term.setCursorBlink( false )
+
+local function max_offset()
+    if nContentHeight <= 0 then
+        return 0
+    end
+    return math.max( nTotal - nContentHeight, 0 )
+end
+
+local function draw()
+    if nWidth <= 0 or nHeight <= 0 then
+        return
+    end
+
+    local sTextColour = string.rep( "0", nWidth )
+    local sBackgroundColour = string.rep( "f", nWidth )
+
+    for y = 1, nContentHeight do
+        local nLine = nOffset + y
+        local sLine = nLine <= nTotal and tLines[nLine] or ""
+        term.setCursorPos( 1, y )
+        term.blit( pad_line( sLine, nWidth ), sTextColour, sBackgroundColour )
+    end
+
+    local sLeft
+    if nContentHeight <= 0 then
+        sLeft = sName .. " (window too short)"
+    else
+        local nFirst = math.min( nOffset + 1, nTotal )
+        local nLast = math.min( nOffset + nContentHeight, nTotal )
+        sLeft = string.format( "%s  %d-%d/%d", sName, nFirst, nLast, nTotal )
+    end
+
+    local sRight = "Q: quit"
+    local sStatus
+    if nWidth >= #sLeft + #sRight + 2 then
+        sStatus = sLeft .. string.rep( " ", nWidth - #sLeft - #sRight ) .. sRight
+    else
+        sStatus = sLeft
+    end
+
+    term.setCursorPos( 1, nHeight )
+    term.blit( pad_line( sStatus, nWidth ), string.rep( "4", nWidth ), sBackgroundColour )
+end
+
+draw()
+
+while true do
+    local sEvent, nParam = os.pullEventRaw()
+
+    if sEvent == "char" then
+        -- Quit on the char event rather than the key event, so the "q" cannot fall through to the shell prompt.
+        if nParam == "q" or nParam == "Q" then
+            break
+        end
+    elseif sEvent == "key" then
+        if nParam == keys.up then
+            if nOffset > 0 then
+                nOffset = nOffset - 1
+                draw()
+            end
+        elseif nParam == keys.down then
+            if nOffset < max_offset() then
+                nOffset = nOffset + 1
+                draw()
+            end
+        elseif nParam == keys.pageUp then
+            if nOffset > 0 then
+                nOffset = math.max( nOffset - math.max( nContentHeight - 1, 1 ), 0 )
+                draw()
+            end
+        elseif nParam == keys.pageDown then
+            if nOffset < max_offset() then
+                nOffset = math.min( nOffset + math.max( nContentHeight - 1, 1 ), max_offset() )
+                draw()
+            end
+        elseif nParam == keys.home then
+            if nOffset ~= 0 then
+                nOffset = 0
+                draw()
+            end
+        elseif nParam == keys["end"] then
+            local nEnd = max_offset()
+            if nOffset ~= nEnd then
+                nOffset = nEnd
+                draw()
+            end
+        end
+    elseif sEvent == "mouse_scroll" then
+        if nParam < 0 and nOffset > 0 then
+            nOffset = nOffset - 1
+            draw()
+        elseif nParam > 0 and nOffset < max_offset() then
+            nOffset = nOffset + 1
+            draw()
+        end
+    elseif sEvent == "term_resize" then
+        local nNewWidth, nNewHeight = term.getSize()
+        nHeight = nNewHeight
+        nContentHeight = math.max( nHeight - 1, 0 )
+
+        if nNewWidth ~= nWidth then
+            nWidth = nNewWidth
+            tLines = wrap_lines( tSourceLines, nWidth )
+            nTotal = #tLines
+        end
+
+        nOffset = math.max( 0, math.min( nOffset, max_offset() ) )
+        draw()
+    elseif sEvent == "terminate" then
+        break
+    end
+end
+
+term.setCursorBlink( bOldBlink )
+term.setCursorPos( 1, 1 )
+term.clear()

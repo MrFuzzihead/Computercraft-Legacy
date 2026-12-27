@@ -1,0 +1,15 @@
+less is a read-only pager for text files.
+
+Usage:
+less <path>
+
+less displays a file one screen at a time and lets you scroll through it without opening the file in edit. Long lines are wrapped to the terminal width. Files that fit on one screen are printed normally.
+
+Controls:
+  Up / Down            scroll one line
+  Page Up / Page Down  scroll one screen
+  Home / End           jump to the start or end
+  Mouse wheel          scroll (when available)
+  Q                    quit
+
+less uses the active terminal or window, so it works in multishell tabs and resized windows. It does not modify the file.

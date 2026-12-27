@@ -31,8 +31,9 @@ import dan200.computercraft.core.terminal.Terminal;
 final class BiosInputHarness {
 
     /** Minecraft/LWJGL2 key codes, matching rom/apis/keys. */
-    static final int KEY_BACKSPACE = 14, KEY_TAB = 15, KEY_ENTER = 28, KEY_LEFT_CTRL = 29, KEY_DELETE = 211,
-        KEY_NUM_PAD_ENTER = 156, KEY_LEFT = 203, KEY_RIGHT = 205, KEY_UP = 200, KEY_DOWN = 208;
+    static final int KEY_BACKSPACE = 14, KEY_TAB = 15, KEY_ENTER = 28, KEY_LEFT_CTRL = 29, KEY_Q = 16, KEY_DELETE = 211,
+        KEY_NUM_PAD_ENTER = 156, KEY_HOME = 199, KEY_UP = 200, KEY_PAGE_UP = 201, KEY_LEFT = 203, KEY_RIGHT = 205,
+        KEY_END = 207, KEY_DOWN = 208, KEY_PAGE_DOWN = 209;
 
     final CobaltMachine lua;
     final Computer computer;
@@ -158,6 +159,29 @@ final class BiosInputHarness {
         } catch (ReflectiveOperationException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    /** Screen width, so tests can assert wrapping. */
+    int width() {
+        try {
+            Field tf = Computer.class.getDeclaredField("m_terminal");
+            tf.setAccessible(true);
+            return ((Terminal) tf.get(computer)).getWidth();
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** Resizes the terminal and delivers the {@code term_resize} event a program would see. */
+    void resize(int width, int height) {
+        try {
+            Field tf = Computer.class.getDeclaredField("m_terminal");
+            tf.setAccessible(true);
+            ((Terminal) tf.get(computer)).resize(width, height);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+        lua.handleEvent("term_resize", new Object[0]);
     }
 
     /** Unloads the machine; call at the end of every test that booted one. */
