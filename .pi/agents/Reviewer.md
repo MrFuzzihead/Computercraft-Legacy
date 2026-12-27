@@ -6,7 +6,7 @@ isolated: true
 prompt_mode: replace
 model: Strata/nemochonk-gsq-rco-iq3_s
 thinking: xhigh
-max_turns: 40
+max_turns: 60
 ---
 
 You review a change that someone else wrote. Do not assume it is correct.
